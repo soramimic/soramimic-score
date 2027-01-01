@@ -27,6 +27,27 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([(s.start_sec, s.continuation) for s in slots],
                          [(0, False), (0.6, True)])
 
+    def test_recognized_lines_use_asr_boundaries_and_keep_spelling(self):
+        rows = [[0, 0.3, 57, 0.9], [0.4, 0.9, 60, 0.9], [1, 1.5, 62, 0.9]]
+        recognized = [
+            {"text": "空", "kana": "ソラ", "timestamp": [0, 0.4]},
+            {"text": "日", "kana": "ヒ", "timestamp": [0.4, 1.5]},
+        ]
+        files = render(json.dumps(rows), "", json.dumps(recognized), True)
+        document = loads(files["json"])
+        self.assertEqual(document.score.canonical_text, "空\n日")
+        self.assertEqual([s.midi_pitch for s in document.score.synthesis_plan], [57, 57, 60, 62])
+        self.assertIn("[00:00.40]日", files["lrc"].decode())
+        self.assertTrue(all("scnet" in n.sources for n in document.observations.note_candidates))
+        self.assertEqual(document.observations.evidence[-1].detail["segments"], recognized)
+
+    def test_manual_kana_takes_priority_over_recognition(self):
+        recognized = [{"text": "日", "kana": "ヒ", "timestamp": [0, None]}]
+        doc = browser_score(self.rows, "あお", recognized)
+        self.assertEqual(doc.score.canonical_text, "あお")
+        self.assertNotIn("segments", doc.observations.evidence[-1].detail)
+        self.assertNotIn("scnet", doc.observations.note_candidates[0].sources)
+
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
             browser_score([], "")

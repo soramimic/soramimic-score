@@ -149,19 +149,24 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 
 ### 音源を送信せずに端末の CPU で解析する
 
-ブラウザ版は、伴奏のない一人の歌声や鼻歌（5 分、50 MB まで）から音高を推定します。
-音源と歌詞はブラウザ内で処理します。解析プログラムの読み込みが終わると、オフラインでもそのページで解析できます。
-ピアノロールで原音と音符を確認し、Score JSON、MIDI、MusicXML、SRT、LRC を保存できます。
+「解析の準備をする」を押し、準備が完了したら音源（5 分、50 MB まで）を選んで「解析する」を押します。
+ブラウザは準備中に [SCNet](https://huggingface.co/audiojs/scnet) と [Whisper base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
+音源と歌詞は端末内で処理します。準備後はページを閉じずにオフラインで解析できます。
 
-歌詞の読みをかなで入力すると、音符数に応じて音節を順番に割り当てます。空欄では各音に仮の「ラ」を付けます。
-伴奏分離、歌詞の自動認識、音声に基づく歌詞の時刻推定には対応していません。上記の精度評価は標準版のものです。
+- 既定ではボーカルを分離し、分離音から日本語の歌詞と音高を推定します。伴奏のない録音では分離をオフにできます。
+- 歌詞の読みをかなで入力すると自動認識を省略します。両方の機能をオフにするとモデルを取得しません。
+- 認識した歌詞は区間ごとに読みを求め、音符数に応じて音節を割り当てます。読みがない場合は仮の「ラ」を使います。
+- 原音と分離音を聴き比べ、ボーカル WAV（16 kHz モノラル）、認識歌詞 TXT、Score JSON、MIDI、MusicXML、SRT、LRC を保存できます。
+
+分離はメモリを多く使い、曲の長さ以上に時間がかかることがあります。まずはパソコンで短い音源をお試しください。
+上記の精度評価は標準版のものです。
 
 Python、uv、npm を使って静的ページを用意します。リポジトリのルートで次を実行し、ブラウザで `http://127.0.0.1:8314/` を開きます。
 
 ```sh
 build_dir=$(mktemp -d)
-npm install --prefix "$build_dir" pyodide@0.29.3
-uv run --locked python browser/build.py "$build_dir/node_modules/pyodide" "$build_dir/site"
+npm ci --prefix browser --ignore-scripts
+uv run --locked python browser/build.py "$build_dir/site"
 python -m http.server 8314 --bind 127.0.0.1 --directory "$build_dir/site"
 ```
 

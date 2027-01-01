@@ -1,14 +1,17 @@
-"""Build a self-contained static site in a new directory."""
+"""Build the static browser app in a new directory."""
 
 from importlib.metadata import distribution
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 here = Path(__file__).resolve().parent
 root = here.parent
-runtime, target = map(Path, sys.argv[1:])
+target = Path(sys.argv[1]).resolve()
+modules = here / "node_modules"
+runtime = modules / "pyodide"
 target.mkdir(parents=True)
 for name in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm",
              "pyodide-lock.json", "python_stdlib.zip"):
@@ -26,3 +29,25 @@ with ZipFile(target / "score.zip", "w", ZIP_DEFLATED) as archive:
     for path in package.files:
         if (str(path).startswith("jasyllablesep/") and path.suffix == ".py") or path.name == "LICENSE":
             archive.write(package.locate_file(path), str(path))
+
+# Bundle both model pipelines against the same CPU-only ONNX runtime.
+ort = "./node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs"
+subprocess.run([
+    str(modules / ".bin/esbuild"), "inference.js", "--bundle", "--format=esm",
+    "--minify", "--external:node:*", f"--outfile={target / 'inference.js'}",
+    *(f"--alias:onnxruntime-web{suffix}={ort}" for suffix in ("", "/wasm", "/webgpu", "/webgl")),
+], cwd=here, check=True)
+for ext in ("wasm", "mjs"):
+    shutil.copy(modules / f"onnxruntime-web/dist/ort-wasm-simd-threaded.{ext}", target)
+shutil.copy(modules / "kuromoji/build/kuromoji.js", target)
+shutil.copytree(modules / "kuromoji/dict", target / "dict")
+notices = [
+    "ONNX Runtime (MIT) Copyright (c) Microsoft Corporation",
+    "Whisper (MIT) Copyright (c) 2022 OpenAI",
+    "SCNet (MIT) Copyright (c) 2024 starrytong",
+    "Transformers.js and Kuromoji.js (Apache-2.0)",
+]
+for name in ("@audio/neural-separate/NOTICE", "fourier-transform/LICENSE",
+             "@huggingface/transformers/LICENSE", "kuromoji/NOTICE.md"):
+    notices.append((modules / name).read_text(encoding="utf-8"))
+(target / "licenses.txt").write_text("\n\n".join(notices), encoding="utf-8")

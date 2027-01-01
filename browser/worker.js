@@ -4,23 +4,43 @@ async function boot() {
   const [py, archive] = await Promise.all([loadPyodide(), fetch('score.zip')]);
   py.unpackArchive(await archive.arrayBuffer(), 'zip');
   const render = py.runPython('from adapter import render\nrender');
-  self.onmessage = ({data}) => {
+  let inference;
+  self.onmessage = async ({data}) => {
+    const {split, auto, channels, lyrics} = data;
+    if (data.prepare) {
+      try {
+        if (split || auto) {
+          inference ??= await import('./inference.js');
+          if (auto && !self.kuromoji) importScripts('kuromoji.js');
+          await inference.prepare(split, auto);
+        }
+        postMessage({ready:true});
+      } catch (error) {
+        console.error(error);
+        postMessage({retry:true});
+      }
+      return;
+    }
     try {
-      const notes = detectNotes(data.samples);
-      const result = render(JSON.stringify(notes), data.lyrics);
+      const {samples, lines} = split || auto
+        ? await inference.analyze(channels, split, auto)
+        : {samples:channels[0], lines:[]};
+      postMessage({progress:'楽譜を作成中…'});
+      const notes = detectNotes(samples);
+      const result = render(JSON.stringify(notes), lyrics, JSON.stringify(lines), split);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
-        postMessage({files});
+        postMessage({files, hasReading:lines.length > 0});
       } finally {
         result.destroy();
       }
     } catch (error) {
       console.error(error);
       const reason = error.message.match(/ValueError: ([^\n]+)/);
-      postMessage({error: reason?.[1] || '楽譜を作成できませんでした。歌詞や音源を確認してください。'});
+      postMessage({error: reason?.[1] || '解析に失敗しました。短い音源や別の設定でお試しください。'});
     }
   };
-  postMessage({ready: true});
+  postMessage({booted:true});
 }
 boot().catch(error => {
   console.error(error);
