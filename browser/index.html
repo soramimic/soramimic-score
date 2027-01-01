@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; media-src blob:; form-action 'none'; base-uri 'none'">
+<title>Soramimic Score | ブラウザ版</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f5;color:#183a39;font:16px/1.65 system-ui,sans-serif}
+main{max-width:850px;margin:4vh auto;padding:0 18px}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{font-weight:750;font-size:21px;letter-spacing:-.04em}
+small,a{background:#dbefea;color:#116555;padding:5px 12px;border-radius:8px;font-size:14px;letter-spacing:0}
+h1{font-size:clamp(24px,4vw,32px);margin:26px 0 0}
+p{margin:6px 0 18px}
+section{padding:clamp(16px,3vw,28px);background:white;border:1px solid #d5e3df;border-radius:18px;margin-bottom:16px}
+label{display:block;font-weight:bold}
+input,textarea,audio,canvas{width:100%;margin:6px 0 14px;display:block}
+input,textarea{font:inherit;border:1px solid #afc7c3;border-radius:10px;padding:12px;background:#fafcfb}
+button,::file-selector-button{padding:10px 16px;background:#106759;border:none;border-radius:8px;color:white;font:inherit;font-weight:650;cursor:pointer}
+::file-selector-button{margin-right:12px;padding:6px 12px}
+button:disabled{opacity:.5;cursor:wait}
+#status{font-size:14px}
+canvas{border-radius:10px;background:#123334}
+a{text-decoration:none;font-weight:650}
+a:hover,button:hover{filter:brightness(.9)}
+footer{font-size:13px;color:#536e68;margin-bottom:28px}
+[hidden]{display:none}
+</style>
+<main>
+<header><svg width="34" height="34" viewBox="0 0 34 34" fill="#106759" aria-hidden="true"><rect y="18" width="10" height="6" rx="2"/><rect x="11" y="10" width="13" height="6" rx="2"/><rect x="17" y="26" width="17" height="6" rx="2"/><rect x="24" y="2" width="10" height="6" rx="2"/></svg>Soramimic Score <small>ブラウザ版 · CPU</small></header>
+<h1>歌声を音符にする</h1>
+<p>伴奏のない一人の歌声や鼻歌を選んでください。音源と歌詞はこの端末内だけで処理します。</p>
+<section>
+<label for="audioFile">音源（5分・50 MBまで）</label>
+<input type="file" id="audioFile" accept="audio/*" disabled>
+<label for="lyrics">歌詞の読み（任意）</label>
+<textarea spellcheck="false" autocomplete="off" autocorrect="off" id="lyrics" rows="2" maxlength="2000" placeholder="ひらがな・カタカナで入力"></textarea>
+<p>かなを音符の数に応じて順番に割り当てます。空欄の場合は各音に「ラ」を付けます。伴奏分離と歌詞の自動認識には対応していません。</p>
+<nav><button id="run" disabled>解析する</button><span role="status" id="status">解析プログラムを読み込み中…</span></nav>
+</section>
+<section id="result" hidden>
+<strong id="summary"></strong>
+<canvas width="1200" height="350" aria-label="再生位置に合わせて動くピアノロール"></canvas>
+<audio controls></audio>
+<nav id="downloads"></nav>
+</section>
+<footer>音高と時刻は推定値です。再生して音源と照らし合わせてください。<br>Powered by Pyodide 0.29.3 (MPL-2.0) · jasyllablesep (MIT)</footer>
+</main>
+<script src="app.js"></script>
+</html>

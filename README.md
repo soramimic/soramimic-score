@@ -147,6 +147,26 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 
 ## ブラウザで使う
 
+### 音源を送信せずに端末の CPU で解析する
+
+ブラウザ版は、伴奏のない一人の歌声や鼻歌（5 分、50 MB まで）から音高を推定します。
+音源と歌詞はブラウザ内で処理します。解析プログラムの読み込みが終わると、オフラインでもそのページで解析できます。
+ピアノロールで原音と音符を確認し、Score JSON、MIDI、MusicXML、SRT、LRC を保存できます。
+
+歌詞の読みをかなで入力すると、音符数に応じて音節を順番に割り当てます。空欄では各音に仮の「ラ」を付けます。
+伴奏分離、歌詞の自動認識、音声に基づく歌詞の時刻推定には対応していません。上記の精度評価は標準版のものです。
+
+Python、uv、npm を使って静的ページを用意します。リポジトリのルートで次を実行し、ブラウザで `http://127.0.0.1:8314/` を開きます。
+
+```sh
+build_dir=$(mktemp -d)
+npm install --prefix "$build_dir" pyodide@0.29.3
+uv run --locked python browser/build.py "$build_dir/node_modules/pyodide" "$build_dir/site"
+python -m http.server 8314 --bind 127.0.0.1 --directory "$build_dir/site"
+```
+
+### 標準版を Python サーバーで解析する
+
 必要なソフトウェアとモデルを用意し、各モデルの利用条件を確認してください。
 `SORAMIMIC_SCORE_DATA` には Git リポジトリ外の保存先を指定します。
 次のパスは配置先の例です。
