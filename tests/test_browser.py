@@ -1,0 +1,52 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+from browser.adapter import browser_score, render
+from soramimic_score import loads
+
+
+class BrowserTests(unittest.TestCase):
+    rows = [[0, 0.4, 57, 0.95], [0.6, 1, 69, 0.95]]
+
+    def test_local_exports(self):
+        files = render(json.dumps(self.rows), "きゃん\nそら")
+        score = loads(files["json"]).score
+        self.assertEqual([(s.kana, s.midi_pitch) for s in score.synthesis_plan],
+                         [("キャン", 57), ("ソ", 57), ("ラ", 69)])
+        self.assertIn("そら", files["srt"].decode())
+        self.assertTrue(files["mid"].startswith(b"MThd"))
+
+    def test_placeholder_and_continuation(self):
+        document = browser_score(self.rows, "")
+        self.assertEqual(document.score.canonical_text, "ララ")
+        self.assertIn("placeholder", {e.source for e in document.observations.evidence})
+        slots = browser_score(self.rows, "は").score.synthesis_plan
+        self.assertEqual([(s.start_sec, s.continuation) for s in slots],
+                         [(0, False), (0.6, True)])
+
+    def test_invalid_input(self):
+        with self.assertRaises(ValueError):
+            browser_score([], "")
+        with self.assertRaises(ValueError):
+            browser_score(self.rows, "漢字")
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_pitch_and_silence(self):
+        script = Path(__file__).resolve().parents[1] / "browser" / "pitch.js"
+        result = subprocess.check_output(["node", "-e", script.read_text() + """
+            const samples = new Float32Array(12000);
+            const silent = detectNotes(samples);
+            for (let i = 0; i < 4000; i++) {
+                samples[i] = Math.sin(2 * Math.PI * 220 * i / 8000);
+                samples[i+8000] = Math.sin(2 * Math.PI * 440 * i / 8000);
+            }
+            console.log(JSON.stringify([silent, detectNotes(samples)]));
+        """])
+        silent, notes = json.loads(result)
+        self.assertEqual(silent, [])
+        self.assertEqual([n[2] for n in notes], [57, 69])
+        self.assertAlmostEqual(notes[0][1], 0.5, delta=0.03)
+        self.assertAlmostEqual(notes[1][0], 1, delta=0.03)
