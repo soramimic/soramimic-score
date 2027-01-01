@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@audio/neural-runtime": "0.2.1",
+    "@audio/neural-separate": "0.7.1",
+    "@audio/resample-sinc": "1.4.0",
+    "@huggingface/transformers": "3.8.1",
+    "esbuild": "0.25.12",
+    "kuromoji": "0.1.2",
+    "onnxruntime-web": "1.22.0",
+    "pyodide": "0.29.3"
+  },
+  "private": true,
+  "name": "soramimic-score-browser"
+}

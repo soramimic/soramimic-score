@@ -10,6 +10,9 @@ function localURL(blob) {
   return url;
 }
 function clearResult() {
+  get('voice').pause();
+  get('voice').removeAttribute('src');
+  get('voice').load();
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
@@ -18,58 +21,143 @@ function clearResult() {
   urls = [];
   downloads.replaceChildren();
   result.hidden = true;
+  get('stem').hidden = true;
+  get('transcript').textContent = '';
+  canvas.hidden = true;
+  get('summary').textContent = '';
 }
+const split = get('split'), auto = get('auto'), prepare = get('prepare');
+const settings = get('settings'), controls = get('controls');
 function ready(message) {
-  file.disabled = lyrics.disabled = false;
+  settings.disabled = controls.disabled = false;
   run.disabled = !file.files.length;
   statusLine.textContent = message;
 }
 file.onchange = lyrics.oninput = () => { clearResult(); ready(''); };
-lyrics.disabled = true;
+function configure() {
+  clearResult();
+  controls.disabled = true;
+  settings.disabled = false;
+  prepare.hidden = false;
+  statusLine.textContent = '設定を選び、解析の準備をしてください。';
+}
+split.onchange = auto.onchange = configure;
 const worker = new Worker('worker.js');
 worker.onerror = () => { statusLine.textContent = '起動に失敗しました。ページを再読み込みしてください。'; };
+prepare.onclick = () => {
+  settings.disabled = true;
+  statusLine.textContent = '準備中…';
+  worker.postMessage({prepare:true, split:split.checked, auto:auto.checked});
+};
+
+// A mono 16 kHz preview of the same separated audio passed to Whisper.
+function wav(samples) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  function tag(offset, text) {
+    for (let i=0; i<text.length; i++) view.setUint8(offset+i, text.charCodeAt(i));
+  }
+  tag(0,'RIFF');
+  view.setUint32(4,buffer.byteLength-8,true);
+  tag(8,'WAVEfmt ');
+  view.setUint32(16,16,true);
+  view.setUint16(20,1,true);
+  view.setUint16(22,1,true);
+  view.setUint32(24,16000,true);
+  view.setUint32(28,32000,true);
+  view.setUint16(32,2,true);
+  view.setUint16(34,16,true);
+  tag(36,'data');
+  view.setUint32(40,samples.length*2,true);
+  for (let i=0; i<samples.length; i++) {
+    view.setInt16(44+i*2, Math.max(-1, Math.min(1, samples[i])) * 32767,true);
+  }
+  return new Blob([buffer], {type:'audio/wav'});
+}
+function download(url, filename, label) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.textContent = label;
+  downloads.append(a);
+}
+
 worker.onmessage = ({data}) => {
   if (data.failed) return worker.onerror();
-  if (data.ready) return ready('準備できました。音源を選んでください。');
+  if (data.booted) return configure();
+  if (data.progress) {
+    statusLine.textContent = data.progress;
+    return;
+  }
+  if (data.retry) {
+    configure();
+    statusLine.textContent = 'モデルを読み込めません。接続を確認して再試行してください。';
+    return;
+  }
+  if (data.ready) {
+    prepare.hidden = true;
+    return ready('準備できました。音源を選んでください。');
+  }
   if (data.error) return ready(data.error);
+  // Preserve each completed stage even if pitch tracking finds no notes.
+  if (result.hidden) {
+    result.hidden = false;
+    audio.src = localURL(file.files[0]);
+  }
+  if (data.vocals) {
+    const url = localURL(wav(data.vocals));
+    get('voice').src = url;
+    get('stem').hidden = false;
+    download(url, 'vocals.wav', 'ボーカル WAV');
+    return;
+  }
+  if (data.transcript) {
+    if (data.transcript.length) {
+      get('transcript').textContent = data.transcript.map(line => line.text + '\n' + line.kana).join('\n\n');
+      const text = data.transcript.map(line => line.text).join('\n');
+      download(localURL(new Blob([text], {type:'text/plain'})), 'lyrics.txt', '認識歌詞 TXT');
+    }
+    return;
+  }
   const score = JSON.parse(new TextDecoder().decode(data.files.json)).score;
   slots = score.synthesis_plan;
   for (const [ext, name] of Object.entries({json:'Score JSON', mid:'MIDI', musicxml:'MusicXML', srt:'SRT', lrc:'LRC'})) {
-    const a = document.createElement('a');
-    a.href = localURL(new Blob([data.files[ext]]));
-    a.download = 'score.' + ext;
-    a.textContent = name;
-    downloads.append(a);
+    download(localURL(new Blob([data.files[ext]])), 'score.' + ext, name);
   }
-  audio.src = localURL(file.files[0]);
-  get('summary').textContent = slots.length + ' 音' + (lyrics.value.trim() ? '' : ' · 仮歌詞「ラ」');
-  result.hidden = false;
+  canvas.hidden = false;
+  const placeholder = !lyrics.value.trim() && !data.hasReading;
+  get('summary').textContent = slots.length + ' 音' + (placeholder ? ' · 仮歌詞「ラ」' : '');
   draw();
-  ready('解析が完了しました');
+  ready(placeholder && auto.checked ? '読みを取得できなかったため仮歌詞を使いました。' : '解析が完了しました');
   result.scrollIntoView({block:'nearest'});
 };
 run.onclick = async () => {
   clearResult();
   const source = file.files[0];
   if (source.size > 50000000) return ready('50 MB以内の音源を選んでください。');
-  run.disabled = file.disabled = lyrics.disabled = true;
+  controls.disabled = settings.disabled = true;
   statusLine.textContent = '音源を読み込み中…';
   try {
-    const decoder = new OfflineAudioContext(1, 1, 8000);
+    const recognize = auto.checked && !lyrics.value.trim();
+    const rate = split.checked || recognize ? 44100 : 8000;
+    const decoder = new OfflineAudioContext(1, 1, rate);
     const buffer = await decoder.decodeAudioData(await source.arrayBuffer());
     if (buffer.duration > 300) return ready('5分以内の音源を選んでください。');
-    const samples = new Float32Array(buffer.length);
+    const count = split.checked ? Math.min(2,buffer.numberOfChannels) : 1;
+    const channels = Array.from({length:count}, () => new Float32Array(buffer.length));
     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
       const channel = buffer.getChannelData(ch);
-      for (let i = 0; i < samples.length; i++) samples[i] += channel[i] / buffer.numberOfChannels;
+      const output = channels[ch % count];
+      const scale = Math.ceil((buffer.numberOfChannels - ch % count) / count);
+      for (let i = 0; i < output.length; i++) output[i] += channel[i] / scale;
     }
     statusLine.textContent = '端末のCPUで解析中…';
-    worker.postMessage({samples, lyrics:lyrics.value}, [samples.buffer]);
+    worker.postMessage({channels, split:split.checked, auto:recognize, lyrics:lyrics.value},
+                       channels.map(c => c.buffer));
   } catch {
     ready('音源を読み込めません。WAVなど再生可能なファイルを選んでください。');
   }
 };
-
 function draw() {
   cancelAnimationFrame(animation);
   if (!slots.length) return;

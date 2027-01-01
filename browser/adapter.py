@@ -1,4 +1,4 @@
-"""Compile browser pitch observations with optional user-supplied kana."""
+"""Compile browser pitch observations with supplied or recognized Japanese lyrics."""
 
 from dataclasses import replace
 import json
@@ -11,29 +11,7 @@ from soramimic_score.japanese import (LyricSpan, ReadingCandidate, kana_to_moras
                                      kana_to_syllables, katakana)
 
 
-def browser_score(rows, lyrics):
-    notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence,
-                                ("browser-yin",), ("pitch",))
-                  for i, (start, end, pitch, confidence) in enumerate(rows))
-    if not notes:
-        raise ValueError("音高を検出できません。伴奏のない歌声でお試しください。")
-    lines = ["".join(line.split()) for line in lyrics.splitlines() if line.strip()]
-    source = "supplied-kana" if lines else "placeholder"
-    if not lines:
-        lines = ["ラ" * min(16, len(notes) - i) for i in range(0, len(notes), 16)]
-    spans, units = [], []
-    offset = 0
-    for line in lines:
-        kana = katakana(line)
-        try:
-            syllables = kana_to_syllables(kana)
-        except ValueError:
-            raise ValueError("歌詞にはひらがな・カタカナ・長音・空白だけを使ってください。") from None
-        spans.append(LyricSpan(line, (offset, offset + len(line)),
-                               (ReadingCandidate(kana, source, 1.0),)))
-        units.extend(syllables)
-        offset += len(line) + 1
-
+def _allocate(notes, units):
     # Split sustained pitches if several syllables must share a note.
     if len(units) > len(notes):
         parts = []
@@ -57,8 +35,56 @@ def browser_score(rows, lyrics):
             kana_to_moras(syllable), Boundary(group[0].start_sec, 0.5, ("timing",)),
             None, Boundary(group[-1].end_sec, 0.5, ("timing",)), 0.5, ("timing",)))
         start = end
+    return notes, groups, observed
+
+
+def browser_score(rows, lyrics, recognized=(), separated=False):
+    sources = ("scnet", "browser-yin") if separated else ("browser-yin",)
+    notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
+                  for i, (start, end, pitch, confidence) in enumerate(rows))
+    if not notes:
+        raise ValueError("音高を検出できません。歌声がはっきりした音源でお試しください。")
+    lines = ["".join(line.split()) for line in lyrics.splitlines() if line.strip()]
+    if lines:
+        source = "supplied-kana"
+        readings = [katakana(line) for line in lines]
+    elif recognized:
+        source = "whisper-base-kuromoji"
+        lines = [item["text"] for item in recognized]
+        readings = [item["kana"] for item in recognized]
+    else:
+        source = "placeholder"
+        lines = ["ラ" * min(16, len(notes) - i) for i in range(0, len(notes), 16)]
+        readings = lines
+
+    spans, units, batches = [], [], []
+    timed = source == "whisper-base-kuromoji" and len(notes) >= len(lines)
+    offset = 0
+    for i, (line, kana) in enumerate(zip(lines, readings, strict=True)):
+        try:
+            units.extend(kana_to_syllables(kana))
+        except ValueError:
+            raise ValueError("歌詞にはひらがな・カタカナ・長音・空白だけを使ってください。") from None
+        spans.append(LyricSpan(line, (offset, offset + len(line)),
+                               (ReadingCandidate(kana, source, 1.0),)))
+        offset += len(line) + 1
+        # Use ASR segment boundaries when there are enough pitches for each
+        # line. Keep every pitch, including those between speech segments.
+        if timed and i + 1 < len(lines):
+            cut = recognized[i+1]["timestamp"][0]
+            if cut is not None:
+                end = sum((n.start_sec + n.end_sec) / 2 < cut for n in notes)
+                end = max(1, min(end, len(notes) - (len(lines) - i - 1)))
+                batches.append(_allocate(notes[:end], units))
+                notes, units = notes[end:], []
+
+    batches.append(_allocate(notes, units))
+    notes = tuple(n for candidates, _, _ in batches for n in candidates)
+    groups = [g for _, ids, _ in batches for g in ids]
+    observed = [u for _, _, observations in batches for u in observations]
+    detail = ({"segments": list(recognized)} if source == "whisper-base-kuromoji" else {})
     evidence = (Evidence("pitch", "browser-yin", "monophonic", 0.8),
-                Evidence("timing", source, "proportional-note-allocation", 0.5))
+                Evidence("timing", source, "proportional-note-allocation", 0.5, detail))
     ir = build_known_lyrics_document("\n".join(lines), spans, observed, evidence)
     links = tuple(Link(f"link-{i}", (unit.id,), ids,
                        "match" if len(ids) == 1 else "melisma",
@@ -67,6 +93,6 @@ def browser_score(rows, lyrics):
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics):
-    document = browser_score(json.loads(rows_json), lyrics)
+def render(rows_json, lyrics, recognized_json="[]", separated=False):
+    document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json), separated)
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}

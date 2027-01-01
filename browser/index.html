@@ -26,26 +26,41 @@ a{text-decoration:none;font-weight:650}
 a:hover,button:hover{filter:brightness(.9)}
 footer{font-size:13px;color:#536e68;margin-bottom:28px}
 [hidden]{display:none}
+fieldset{padding:0;border:0;margin:0;min-width:0}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px 6px 0;accent-color:#106759}
+#transcript{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14em;overflow:auto}
+#status{display:block;margin:12px 0}
 </style>
 <main>
 <header><svg width="34" height="34" viewBox="0 0 34 34" fill="#106759" aria-hidden="true"><rect y="18" width="10" height="6" rx="2"/><rect x="11" y="10" width="13" height="6" rx="2"/><rect x="17" y="26" width="17" height="6" rx="2"/><rect x="24" y="2" width="10" height="6" rx="2"/></svg>Soramimic Score <small>ブラウザ版 · CPU</small></header>
 <h1>歌声を音符にする</h1>
-<p>伴奏のない一人の歌声や鼻歌を選んでください。音源と歌詞はこの端末内だけで処理します。</p>
+<p>伴奏付きの曲からボーカルを分離し、日本語の歌詞と音符を推定します。音源と歌詞はこの端末内だけで処理します。</p>
 <section>
+<fieldset id="settings" disabled>
+<label><input type="checkbox" id="split" checked>ボーカルを分離する</label>
+<label><input type="checkbox" id="auto" checked>日本語の歌詞を自動認識する</label>
+<p>準備中に必要なモデルを Hugging Face から取得します。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
+<button id="prepare">解析の準備をする</button>
+</fieldset>
+<span role="status" id="status">解析プログラムを読み込み中…</span>
+<fieldset id="controls" disabled>
 <label for="audioFile">音源（5分・50 MBまで）</label>
-<input type="file" id="audioFile" accept="audio/*" disabled>
+<input type="file" id="audioFile" accept="audio/*">
 <label for="lyrics">歌詞の読み（任意）</label>
 <textarea spellcheck="false" autocomplete="off" autocorrect="off" id="lyrics" rows="2" maxlength="2000" placeholder="ひらがな・カタカナで入力"></textarea>
-<p>かなを音符の数に応じて順番に割り当てます。空欄の場合は各音に「ラ」を付けます。伴奏分離と歌詞の自動認識には対応していません。</p>
-<nav><button id="run" disabled>解析する</button><span role="status" id="status">解析プログラムを読み込み中…</span></nav>
+<p>かなを入力すると自動認識を省略します。読みがない場合は各音に「ラ」を付けます。</p>
+<button id="run" disabled>解析する</button>
+</fieldset>
 </section>
 <section id="result" hidden>
 <strong id="summary"></strong>
 <canvas width="1200" height="350" aria-label="再生位置に合わせて動くピアノロール"></canvas>
-<audio controls></audio>
+原音<audio controls></audio>
+<div id="stem" hidden>分離したボーカル<audio id="voice" controls></audio></div>
+<p id="transcript"></p>
 <nav id="downloads"></nav>
 </section>
-<footer>音高と時刻は推定値です。再生して音源と照らし合わせてください。<br>Powered by Pyodide 0.29.3 (MPL-2.0) · jasyllablesep (MIT)</footer>
+<footer>歌詞・音高・時刻には誤りが含まれることがあります。再生して音源と照らし合わせてください。<br>Powered by Pyodide 0.29.3 (MPL-2.0) · jasyllablesep (MIT) · <a href="licenses.txt">ライセンス</a></footer>
 </main>
 <script src="app.js"></script>
 </html>
