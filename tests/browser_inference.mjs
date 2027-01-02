@@ -213,7 +213,21 @@ assert.deepEqual(progress.at(-1), [3, 3]);
 
 // Recheck only the three least supported windows and retain their original
 // positions even when recognition runs in a different order.
-import {refine} from '../browser/refine.mjs';
+import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
+{
+  const particle = lyricWord({surface_form:'を', pos:'助詞', pronunciation:'ヲ'});
+  const literal = lyricWord({surface_form:'ヲ', pos:'名詞'});
+  assert.deepEqual(lyricReading([literal]), {kana:'ヲ'});
+  assert.deepEqual(lyricReading([literal, particle]), {kana:'ヲオ', alignmentKana:'ヲヲ'});
+  const scores = new Float32Array(93).fill(-20);
+  scores[0] = 0;
+  scores[82] = 12; // ヲ
+  const groups = [{start:0, end:320, lines:[{text:'あ', kana:'ア'}]}];
+  const words = s => s === 'を' ? [particle] : [['あ', 'ア']];
+  assert.deepEqual(refine(groups, scores, words, () => 'を'),
+    [{text:'を', kana:'オ', alignmentKana:'ヲ', timestamp:[0, .02]}]);
+}
+
 {
   const scores = new Float32Array(93 * 4).fill(-20);
   const groups = [0, 1, 2, 3].map(i => {
