@@ -21,7 +21,15 @@ export async function prepareStages(model, threads) {
   const wasm = await resource('ort-wasm-simd-threaded.wasm', 'application/wasm');
   const mjs = await resource('ort-wasm-simd-threaded.mjs', 'text/javascript');
   const wasmPaths = {wasm, mjs};
+  let separatedAt = -Infinity;
   return async (task, data, transfer = []) => {
+    // Worker termination is asynchronous. Give the separator's threaded
+    // WASM heap time to retire before allocating GAME, counting resampling
+    // and preview work toward the interval.
+    if (task === 'game' && threads > 1) {
+      const remaining = 2200 - (performance.now() - separatedAt);
+      if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+    }
     const worker = new Worker(script, {type:'module'});
     try {
       if (task === 'separate' && threads > 4) {
@@ -43,6 +51,7 @@ export async function prepareStages(model, threads) {
       });
     } finally {
       worker.terminate();
+      if (task === 'separate') separatedAt = performance.now();
     }
   };
 }
