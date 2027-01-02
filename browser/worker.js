@@ -17,7 +17,7 @@ async function boot() {
         if (selected || useGame || split || auto) {
           inference ??= await import('./inference.js');
           if (auto && !self.kuromoji) importScripts('kuromoji.js');
-          await inference.prepare(split, auto, data.models, data.asr);
+          await inference.prepare(split, auto, data.models, data.asr, data.fast);
           if (auto && asr !== data.asr) {
             asr = data.asr;
             if (cache) {
@@ -51,6 +51,9 @@ async function boot() {
           const vocals = cache.voice.slice();
           postMessage({vocals}, [vocals.buffer]);
         }
+        cache.melody ??= await inference.melody(cache.voice, detectNotes, cache.original);
+        cache.original = undefined;
+        melody = cache.melody;
         if (auto && !lyrics.trim()) {
           cache.lines ??= await inference.recognize(cache.voice);
           postMessage({transcript:cache.lines});
@@ -62,9 +65,6 @@ async function boot() {
             times = cache.times;
           }
         }
-        cache.melody ??= await inference.melody(cache.voice, detectNotes, cache.original);
-        cache.original = undefined;
-        melody = cache.melody;
       } else {
         cache = undefined;
         melody = {source:'browser-yin', notes:detectNotes(channels[0])};
@@ -80,6 +80,8 @@ async function boot() {
         result.destroy();
       }
     } catch (error) {
+      // A failed GAME stage may already have taken ownership of the PCM.
+      if (cache && !cache.melody) cache = undefined;
       console.error(error);
       const reason = error.message.match(/ValueError: ([^\n]+)/);
       postMessage({error: reason?.[1] || '解析に失敗しました。短い音源や別の設定でお試しください。'});

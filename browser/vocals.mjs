@@ -14,7 +14,7 @@ function levels(left, right = left) {
 // Process one SCNet window at a time. Both stride settings overlap by at
 // least the fade length but less than half a window, so at most two
 // estimates contribute to any given sample.
-export async function separateVocals(channels, session, fast, progress) {
+export async function separateVocals(channels, session, fast, progress, vocalOnly = false) {
   const length = channels[0].length;
   const mono = new Float32Array(length);
   if (!length) return mono;
@@ -42,7 +42,12 @@ export async function separateVocals(channels, session, fast, progress) {
     });
     // The library handles the final partial window and stereo duplication.
     const {stems} = await separate(input, {
-      sampleRate:44100, model:'scnet', targets:['vocals'], standardize:false,
+      sampleRate:44100,
+      ...(vocalOnly ? {
+        model:{url:'local', targets:['vocals']}, modelType:'complex',
+        window:'ones', normalized:true, segment:size, frames:models.scnet.frames,
+      } : {model:'scnet'}),
+      targets:['vocals'], standardize:false,
       step:1, session:() => ({...session, free:undefined}),
     });
     const end = Math.min(last ? n : stride, length - start);

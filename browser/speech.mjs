@@ -1,6 +1,6 @@
 // Remove only complete 20-second Whisper strides. Keep four seconds of
 // context on each side and return the original timeline for timestamps.
-export function speechRanges(samples) {
+export function speechRanges(samples, independent = false) {
   const stride = 20 * 16000, context = 4 * 16000;
   let start = 0, quietStart = 0;
   const ranges = [];
@@ -18,7 +18,13 @@ export function speechRanges(samples) {
     quietStart = i + 1;
   }
   if (start < samples.length) ranges.push([start, samples.length]);
-  return ranges;
+  if (!independent) return ranges;
+  const windows = [];
+  const step = 28 * 16000;
+  for (const [start, end] of ranges) {
+    for (let i = start; i < end; i += step) windows.push([i, Math.min(end, i + step)]);
+  }
+  return windows;
 }
 
 // A stalled decoder can fill a chunk with hundreds of identical tokens.

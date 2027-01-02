@@ -47,3 +47,42 @@ export function whisperCache(cache, encoderURL, load) {
     async put(key, response) { return cache?.put(key, response); },
   };
 }
+
+// Keep the prepared files available even on origins without Cache Storage.
+// Only instantiate the large WASM sessions once separation has finished.
+export async function prepareWhisperFiles(store, root, request = fetch) {
+  const files = new Map();
+  for (const file of ['tokenizer.json', 'tokenizer_config.json', 'config.json',
+                      'generation_config.json', 'preprocessor_config.json',
+                      'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx']) {
+    const url = root + file;
+    if (await store?.match(url)) continue;
+    const response = await request(url);
+    if (!response.ok) throw new Error('Missing ' + file);
+    if (store) {
+      try {
+        await store.put(url, response);
+        continue;
+      } catch {
+        // Cache quota can be lower than the size of a single model.
+        if (response.bodyUsed) {
+          const retry = await request(url);
+          if (!retry.ok) throw new Error('Missing ' + file);
+          files.set(url, await retry.blob());
+          continue;
+        }
+      }
+    }
+    files.set(url, await response.blob());
+  }
+  return {files, ...localFiles(store, files)};
+}
+
+export function localFiles(store, files) {
+  return {
+    async match(url) {
+      return files.has(url) ? new Response(files.get(url)) : store?.match(url);
+    },
+    async put(url, response) { return store?.put(url, response); },
+  };
+}
