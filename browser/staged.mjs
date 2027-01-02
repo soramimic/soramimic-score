@@ -1,3 +1,5 @@
+import {separateVocals} from './vocals.mjs';
+
 export function phase(label) {
   const start = performance.now();
   return (done, total) => {
@@ -22,6 +24,14 @@ export async function prepareStages(model, threads) {
   return async (task, data, transfer = []) => {
     const worker = new Worker(script, {type:'module'});
     try {
+      if (task === 'separate' && threads > 4) {
+        const session = await remoteSession(worker, {task:'scnet', threads, wasmPaths, model});
+        const mono = await separateVocals(data.channels, session, true, phase('ボーカル分離中'), true, true);
+        // These input buffers would normally be transferred to the
+        // short-lived worker. Drop the PCM before loading the next model.
+        for (const buffer of transfer) buffer.transfer?.(0);
+        return {mono};
+      }
       return await new Promise((resolve, reject) => {
         worker.onerror = event => reject(new Error(event.message));
         worker.onmessage = ({data}) => {
@@ -35,4 +45,37 @@ export async function prepareStages(model, threads) {
       worker.terminate();
     }
   };
+}
+
+// Keep the network on its own worker so the caller can transform audio
+// while a previous window runs. Only the spectral data crosses the boundary.
+function remoteSession(worker, config) {
+  const pending = new Map();
+  let next = 0, failure;
+  function fail(error) {
+    failure = error;
+    for (const item of pending.values()) item.reject(error);
+    pending.clear();
+  }
+  function call(data, transfer = []) {
+    if (failure) return Promise.reject(failure);
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      pending.set(id, {resolve, reject});
+      worker.postMessage({...data, id}, transfer);
+    });
+  }
+  worker.onerror = event => fail(new Error(event.message));
+  worker.onmessage = ({data}) => {
+    if (data.error) return fail(new Error(data.error));
+    pending.get(data.id)?.resolve(data);
+    pending.delete(data.id);
+  };
+  return call(config).then(({inputs}) => ({
+    inputs,
+    async run(feeds) {
+      const {output} = await call({feeds}, [Object.values(feeds)[0].data.buffer]);
+      return output;
+    },
+  }));
 }

@@ -11,10 +11,10 @@ function levels(left, right = left) {
   return [mean, Math.sqrt(variance / Math.max(1, left.length - 1)) + 1e-8];
 }
 
-// Process one SCNet window at a time. Both stride settings overlap by at
-// least the fade length but less than half a window, so at most two
-// estimates contribute to any given sample.
-export async function separateVocals(channels, session, fast, progress, vocalOnly = false) {
+// Blend windows in order. Both strides leave at least the fade length
+// but less than half a window of overlap. When inference runs in another
+// worker we can prepare one more window while awaiting the current one.
+export async function separateVocals(channels, session, fast, progress, vocalOnly = false, pipeline = false) {
   const length = channels[0].length;
   const mono = new Float32Array(length);
   if (!length) return mono;
@@ -25,11 +25,8 @@ export async function separateVocals(channels, session, fast, progress, vocalOnl
   const pad = length > 2 * overlap ? overlap : 0;
   const fade = Math.floor(size * .1);
   const count = 1 + Math.max(0, Math.ceil((length + 2 * pad - size) / stride));
-  let previous;
-  for (let k = 0; k < count; k++) {
-    progress(k, count);
+  async function windowAt(k) {
     const start = k * stride - pad;
-    const last = k === count - 1;
     const n = Math.min(size, length + pad - start);
     const input = channels.map(channel => {
       const part = new Float32Array(n);
@@ -50,18 +47,30 @@ export async function separateVocals(channels, session, fast, progress, vocalOnl
       targets:['vocals'], standardize:false,
       step:1, session:() => ({...session, free:undefined}),
     });
+    return {vocals:stems.vocals, start, n};
+  }
+  let previous, pending;
+  for (let k = 0; k < count; k++) {
+    progress(k, count);
+    const current = pending ?? windowAt(k);
+    const last = k === count - 1;
+    if (pipeline && !last) {
+      pending = windowAt(k + 1);
+      pending.catch(() => {}); // Both windows can fail together.
+    }
+    const {vocals, start, n} = await current;
     const end = Math.min(last ? n : stride, length - start);
     for (let i = Math.max(0, -start); i < end; i++) {
       const before = previous && i < overlap ? Math.min(1, (overlap - i - 1) / (fade - 1)) : 0;
       const after = previous ? Math.min(1, i / (fade - 1)) : 1;
       for (let c = 0; c < 2; c++) {
         const prior = before ? previous[c][stride + i] * before : 0;
-        const value = (prior + stems.vocals[c][i] * after) / (before + after);
+        const value = (prior + vocals[c][i] * after) / (before + after);
         // Match the float32 rounding of per-channel reconstruction and gain.
         mono[start + i] += Math.fround(Math.fround(value) * scale) / 2;
       }
     }
-    previous = stems.vocals;
+    previous = vocals;
   }
   return mono;
 }

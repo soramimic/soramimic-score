@@ -53,8 +53,19 @@ self.onmessage = async ({data}) => {
       if (data.refine) return postMessage({scores}, [scores.buffer]);
       return postMessage({times:kanaTimes(scores, data.kana)});
     }
-    if (data.task !== 'separate') throw new Error('Unknown inference stage');
+    if (data.task !== 'scnet' && data.task !== 'separate') throw new Error('Unknown inference stage');
     const session = await load(vocalGraph(new Uint8Array(await model.arrayBuffer())), lowMemory);
+    if (data.task === 'scnet') {
+      self.onmessage = async ({data}) => {
+        try {
+          const output = await session.run(data.feeds);
+          postMessage({id:data.id, output}, [Object.values(output)[0].data.buffer]);
+        } catch (error) {
+          postMessage({error:String(error)});
+        }
+      };
+      return postMessage({id:data.id, inputs:session.inputs});
+    }
     const mono = await separateVocals(channels, session, true, phase('ボーカル分離中'), true);
     postMessage({mono}, [mono.buffer]);
   } catch (error) {
