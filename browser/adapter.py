@@ -51,7 +51,7 @@ def _allocate(notes, units):
 
 def _aligned_batches(notes, units, times):
     # CTC timestamps mark the first character of each written syllable.
-    # Allow a consonant to precede the pitched attack by up to 125 ms.
+    # Allow a consonant to precede the pitched attack by up to 145 ms.
     index = cursor = 0
     clusters = {}
     for unit in units:
@@ -60,7 +60,7 @@ def _aligned_batches(notes, units, times):
         while index + 1 < len(notes):
             attack = notes[index + 1].start_sec
             lead = min(.085, max(.025, .45 * (attack - notes[index].start_sec)))
-            if t < attack - lead - .04:
+            if t < attack - lead - .06:
                 break
             index += 1
         clusters.setdefault(index, []).append(unit)

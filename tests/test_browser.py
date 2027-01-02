@@ -66,10 +66,10 @@ class BrowserTests(unittest.TestCase):
     def test_character_times_anchor_syllables_and_keep_intervening_notes(self):
         rows = [[i, i + .5, 60 + i, .9] for i in range(4)]
         lines = [{"text": "きゃく", "kana": "キャク", "timestamp": [0, 4]}]
-        doc = browser_score(rows, "", lines, kana_times=[0, .05, 2.91])
+        doc = browser_score(rows, "", lines, kana_times=[0, .05, 2.86])
         self.assertEqual([s.kana for s in doc.score.synthesis_plan], ["キャ", "ー", "ー", "ク"])
         self.assertEqual(doc.observations.evidence[-1].kind, "reazon-kana-ctc")
-        manual = browser_score(rows, "きゃく", lines, kana_times=[0, .05, 2.91])
+        manual = browser_score(rows, "きゃく", lines, kana_times=[0, .05, 2.86])
         self.assertEqual([s.kana for s in manual.score.synthesis_plan], ["キャ", "ー", "ク", "ー"])
         self.assertNotIn("kana_start_sec", manual.observations.evidence[-1].detail)
 
