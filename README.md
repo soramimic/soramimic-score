@@ -185,6 +185,23 @@ python browser/serve.py "$build_dir/site"
 静的サイトとして配信する場合は、ページとワーカーに `Cross-Origin-Opener-Policy: same-origin` と
 `Cross-Origin-Embedder-Policy: require-corp` を設定してください。クロスオリジン分離が無効な環境では1スレッドで動作します。
 
+### ブラウザ版でカナの時刻を推定する（任意）
+
+自動認識した歌詞の割り当てに、歌声から推定したカナの時刻を使えます。手入力のかなには適用しません。
+時刻を推定できなかった場合は、歌詞の区間を使って割り当てます。
+
+手元に保存済みの [ReazonSpeech モデル](https://huggingface.co/reazon-research/japanese-wav2vec2-base-rs35kh) を
+Hugging Face のキャッシュから読み込み、ブラウザ用に変換します。
+変換先にはリポジトリ外の新しいディレクトリを指定してください。変換時だけ Python 環境が必要です。
+
+```sh
+uv run --no-project --with torch==2.8.0 --with transformers==4.57.6 --with onnx==1.18.0 --with onnxruntime==1.23.2 python scripts/prepare_browser_models.py ~/score-models --kana
+```
+
+ブラウザで「音声からカナの位置を推定する」を開き、生成された `kana-q8.onnx` を選択します。
+処理時間とメモリ使用量が増えます。GAME を軽量化するには、変換コマンドに `--game` と GAME 1.0.3 medium の ONNX ディレクトリを追加してください。
+GAME だけを変換する場合は `--kana` を省略できます。変換したモデルは公開用のディレクトリに置かず、手元で選択してください。
+
 ### 標準版を Python サーバーで解析する
 
 必要なソフトウェアとモデルを用意し、各モデルの利用条件を確認してください。

@@ -4,7 +4,7 @@ async function boot() {
   const [py, archive] = await Promise.all([loadPyodide(), fetch('score.zip')]);
   py.unpackArchive(await archive.arrayBuffer(), 'zip');
   const render = py.runPython('from adapter import render\nrender');
-  let inference, cache, useGame = false;
+  let inference, cache, ctc, useGame = false;
   self.onmessage = async ({data}) => {
     const {split, auto, channels, lyrics} = data;
     if (data.reset) {
@@ -19,6 +19,7 @@ async function boot() {
           if (auto && !self.kuromoji) importScripts('kuromoji.js');
           await inference.prepare(split, auto, data.models);
           useGame = selected;
+          ctc = data.ctc;
         }
         postMessage({ready:true});
       } catch (error) {
@@ -28,7 +29,7 @@ async function boot() {
       return;
     }
     try {
-      let lines = [], reused = false, melody;
+      let lines = [], reused = false, melody, times = null;
       if (split || auto || useGame) {
         // Only the most recent input is kept in memory. Transcript and
         // melody remain independent of the user's manually supplied kana.
@@ -47,6 +48,12 @@ async function boot() {
           cache.lines ??= await inference.recognize(cache.voice);
           postMessage({transcript:cache.lines});
           lines = cache.lines.filter(line => line.kana);
+          if (ctc && lines.length) {
+            if (cache.times === undefined) {
+              cache.times = await inference.align(ctc, cache.voice, lines.map(l => l.kana).join(''));
+            }
+            times = cache.times;
+          }
         }
         cache.melody ??= await inference.melody(cache.voice, detectNotes, cache.original);
         cache.original = undefined;
@@ -57,10 +64,11 @@ async function boot() {
       }
       postMessage({progress:'楽譜を作成中…'});
       const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
-                            split, melody.source);
+                            split, melody.source, JSON.stringify(times));
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
-        postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split});
+        postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split,
+                     aligned:!!times, skippedTiming:!!ctc && lines.length > 0 && !times});
       } finally {
         result.destroy();
       }

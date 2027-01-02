@@ -49,7 +49,39 @@ def _allocate(notes, units):
     return notes, groups, observed
 
 
-def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin"):
+def _aligned_batches(notes, units, times):
+    # CTC timestamps mark the first character of each written syllable.
+    # Allow a consonant to precede the pitched attack by up to 125 ms.
+    index = cursor = 0
+    clusters = {}
+    for unit in units:
+        t = times[cursor]
+        cursor += len(unit)
+        while index + 1 < len(notes):
+            attack = notes[index + 1].start_sec
+            lead = min(.085, max(.025, .45 * (attack - notes[index].start_sec)))
+            if t < attack - lead - .04:
+                break
+            index += 1
+        clusters.setdefault(index, []).append(unit)
+
+    result = []
+    start = 0
+    indices = list(clusters)
+    for i, first in enumerate(indices):
+        end = indices[i + 1] if i + 1 < len(indices) else len(notes)
+        # Keep unassigned pitches as continuations. Only split the
+        # anchor itself when several syllables start on that pitch.
+        parts, groups, observed = _allocate(notes[first:first + 1], clusters[first])
+        groups[0] = tuple(n.id for n in notes[start:first]) + groups[0]
+        groups[-1] += tuple(n.id for n in notes[first + 1:end])
+        result.append((notes[start:first] + parts + notes[first + 1:end], groups, observed))
+        start = end
+    return result
+
+
+def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin",
+                  kana_times=None):
     sources = ("scnet", detector) if separated else (detector,)
     notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
                   for i, (start, end, pitch, confidence) in enumerate(rows))
@@ -69,7 +101,9 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         readings = lines
 
     spans, units, batches = [], [], []
-    timed = source == "whisper-base-kuromoji" and len(notes) >= len(lines)
+    aligned = (source == "whisper-base-kuromoji" and kana_times is not None
+               and len(kana_times) == sum(map(len, readings)))
+    timed = not aligned and source == "whisper-base-kuromoji" and len(notes) >= len(lines)
     offset = 0
     for i, (line, kana) in enumerate(zip(lines, readings, strict=True)):
         try:
@@ -89,15 +123,21 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
                 batches.append(_allocate(notes[:end], units))
                 notes, units = notes[end:], []
 
-    batches.append(_allocate(notes, units))
+    if aligned:
+        batches = _aligned_batches(notes, units, kana_times)
+    else:
+        batches.append(_allocate(notes, units))
     notes = tuple(n for candidates, _, _ in batches for n in candidates)
     groups = [g for _, ids, _ in batches for g in ids]
     observed = [u for _, _, observations in batches for u in observations]
     detail = ({"segments": list(recognized)} if source == "whisper-base-kuromoji" else {})
+    if aligned:
+        detail["kana_start_sec"] = kana_times
     # GAME provides a binary presence mask, not a pitch probability.
     pitch_detail = {"confidence_available": False} if detector == "browser-game" else {}
+    method = "reazon-kana-ctc" if aligned else "proportional-note-allocation"
     evidence = (Evidence("pitch", detector, "monophonic", 0.8, pitch_detail),
-                Evidence("timing", source, "proportional-note-allocation", 0.5, detail))
+                Evidence("timing", source, method, 0.5, detail))
     ir = build_known_lyrics_document("\n".join(lines), spans, observed, evidence)
     links = tuple(Link(f"link-{i}", (unit.id,), ids,
                        "match" if len(ids) == 1 else "melisma",
@@ -106,6 +146,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin"):
-    document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json), separated, detector)
+def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null"):
+    document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json),
+                             separated, detector, json.loads(times_json))
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}
