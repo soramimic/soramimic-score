@@ -63,6 +63,36 @@ class BrowserTests(unittest.TestCase):
         swift = browser_score(self.rows, "", detector="browser-swiftf0")
         self.assertEqual(swift.score.synthesis_plan[0].pitch_confidence, .95)
 
+    def test_game_pulse_preserves_shared_edges_rests_and_short_attacks(self):
+        starts = [i * .5 for i in range(60)]
+        starts[11] += .03
+        rows = [[t, starts[i + 1] if i + 1 < len(starts) else t + .4, 60, 1]
+                for i, t in enumerate(starts)]
+        rows[20][1] -= .12
+        rows[35][1] = starts[35] + .04
+        lines = [{"text": "あ", "kana": "ア", "timestamp": [0, 30]}]
+        doc = browser_score(rows, "", lines, detector="browser-game", kana_times=[0])
+        notes = doc.score.synthesis_plan
+        self.assertEqual(len(notes), len(rows))
+        self.assertTrue(5.5 < notes[11].start_sec < starts[11])
+        self.assertEqual(notes[10].end_sec, notes[11].start_sec)
+        self.assertLess(notes[20].end_sec, notes[21].start_sec)
+        self.assertEqual(notes[35].end_sec, rows[35][1])
+        self.assertTrue(all(a.end_sec <= b.start_sec for a, b in zip(notes, notes[1:])))
+        self.assertIn("pulses_per_minute", doc.observations.evidence[0].detail)
+        manual = browser_score(rows, "あ", detector="browser-game")
+        self.assertEqual(manual.score.synthesis_plan[11].start_sec, starts[11])
+
+    def test_irregular_game_attacks_keep_original_timing(self):
+        from random import Random
+        rng = Random(31)
+        starts = [i * .5 + rng.random() * .35 for i in range(100)]
+        rows = [[t, t + .12, 60, 1] for t in starts]
+        lines = [{"text": "あ", "kana": "ア", "timestamp": [0, 50]}]
+        doc = browser_score(rows, "", lines, detector="browser-game", kana_times=[0])
+        self.assertEqual([s.start_sec for s in doc.score.synthesis_plan], starts)
+        self.assertNotIn("pulses_per_minute", doc.observations.evidence[0].detail)
+
     def test_character_times_anchor_syllables_and_keep_intervening_notes(self):
         rows = [[i, i + .5, 60 + i, .9] for i in range(4)]
         lines = [{"text": "きゃく", "kana": "キャク", "timestamp": [0, 4]}]

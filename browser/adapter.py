@@ -1,6 +1,9 @@
 """Compile browser pitch observations with supplied or recognized Japanese lyrics."""
 
+from bisect import bisect_left
+from cmath import exp, phase
 from dataclasses import replace
+from math import sin, tau
 import heapq
 import json
 
@@ -98,6 +101,55 @@ def _aligned_batches(notes, units, times):
     return result
 
 
+def _regularize_timing(notes, starts):
+    # Look for a stable subdivision (4–14 pulses/sec) in the detector's
+    # original attacks. Syllable splits must not vote for their own timing.
+    if len(starts) < 48 or starts[-1] - starts[0] < 15:
+        return notes, None
+    sample = starts if len(starts) <= 128 else [starts[i * (len(starts) - 1) // 127]
+                                              for i in range(128)]
+
+    def strength(rate):
+        omega = 1j * tau * rate / 60
+        return abs(sum(exp(omega * t) for t in sample))
+
+    rate = max(range(240, 841), key=strength)
+    omega = tau * rate / 60
+    sums = [0j]
+    for t in starts:
+        sums.append(sums[-1] + exp(1j * omega * t))
+    if abs(sums[-1]) < .5 * len(starts):
+        return notes, None
+
+    # Share corrections at touching edges. Limit each side to half the
+    # available slack so even very short notes and rests stay ordered.
+    limits = {}
+    previous = None
+    for note in notes:
+        a, b = note.start_sec, note.end_sec
+        slack = max(0, (b - a - .060) / 2)
+        limits[a] = min(limits.get(a, slack), slack)
+        limits[b] = slack
+        if previous is not None and previous < a:
+            half_gap = (a - previous) / 2
+            limits[previous] = min(limits[previous], half_gap)
+            limits[a] = min(limits[a], half_gap)
+        previous = b
+    edges = {}
+    for t, limit in limits.items():
+        lo = bisect_left(starts, t - 15)
+        hi = bisect_left(starts, t + 15)
+        local = sums[hi] - sums[lo]
+        # A sinusoidal correction leaves off-beat subdivisions between
+        # pulses alone. Its maximum displacement is under 40 ms.
+        delta = 0
+        if hi - lo >= 8 and abs(local) >= .3 * (hi - lo):
+            delta = sin(phase(local) - omega * t) / omega
+        edges[t] = min(notes[-1].end_sec, max(0, t + max(-limit, min(limit, delta))))
+    return tuple(replace(n, start_sec=edges[n.start_sec], end_sec=edges[n.end_sec])
+                 for n in notes), rate
+
+
 def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin",
                   kana_times=None, asr="base"):
     sources = ("scnet", detector) if separated else (detector,)
@@ -144,6 +196,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
                 notes, units = notes[end:], []
 
     if aligned:
+        starts = [note.start_sec for note in notes]
         batches = _aligned_batches(notes, units, kana_times)
     else:
         batches.append(_allocate(notes, units))
@@ -155,6 +208,10 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         detail["kana_start_sec"] = kana_times
     # GAME provides a binary presence mask, not a pitch probability.
     pitch_detail = {"confidence_available": False} if detector == "browser-game" else {}
+    if aligned and detector == "browser-game":
+        notes, rate = _regularize_timing(notes, starts)
+        if rate is not None:
+            pitch_detail["pulses_per_minute"] = rate
     method = "reazon-kana-ctc" if aligned else "proportional-note-allocation"
     evidence = (Evidence("pitch", detector, "monophonic", 0.8, pitch_detail),
                 Evidence("timing", source, method, 0.5, detail))
