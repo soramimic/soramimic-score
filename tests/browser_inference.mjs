@@ -133,3 +133,21 @@ assert.deepEqual(stitched, [[13.5,14.5,64,1]]);
 const overflow = Array.from({length:20}, (_,i) => i % 2 ? 'go, go now, go now!' : 'go now go now.').join(' ');
 assert.equal(trimLoops(overflow, 2).match(/[a-z]+/gi).length, 12);
 assert.equal(trimLoops(overflow, 30), trimLoops(overflow));
+
+const {emissions, kanaTimes} = await import('../browser/kana.mjs');
+const id = s => s.charCodeAt(0) - 0x30a0;
+const peaks = new Float32Array(93 * 5).fill(-100);
+[0,id('ア'),0,id('ア'),id('イ')].forEach((token,i) => { peaks[i * 93 + token] = 0; });
+assert.deepEqual(kanaTimes(peaks, 'あアイ'), [.02,.06,.08]);
+assert.equal(kanaTimes(peaks.subarray(0, 186), 'アア'), null);
+assert.equal(kanaTimes(peaks, 'abc'), null);
+const probe = new Float32Array(501 * 320);
+probe[500 * 320] = 1;
+const output = await emissions({async run({audio}) {
+  const data = new Float32Array(599 * 93);
+  data[50 * 93] = audio.data[16000];
+  return {emissions:{data, dims:[1,599,93]}};
+}}, probe, () => {});
+assert.equal(output.length, 501 * 93);
+assert.equal(output[0], 0);
+assert.equal(output[500 * 93], 1);

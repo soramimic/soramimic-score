@@ -52,7 +52,18 @@ forget.onclick = () => {
   game.value = '';
   game.onchange();
 };
+const ctc = get('ctc');
+ctc.onchange = () => {
+  get('clearCtc').disabled = !ctc.files.length;
+  worker.postMessage({reset:true});
+  configure();
+};
+get('clearCtc').onclick = () => {
+  ctc.value = '';
+  ctc.onchange();
+};
 function configure() {
+  get('alignment').hidden = !auto.checked;
   fast.disabled = !split.checked;
   clearResult();
   controls.disabled = true;
@@ -70,7 +81,7 @@ worker.onerror = () => { statusLine.textContent = '起動に失敗しました�
 prepare.onclick = () => {
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, models:Array.from(game.files), split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
 // A mono 16 kHz preview of the same separated audio passed to Whisper.
@@ -151,9 +162,10 @@ worker.onmessage = ({data}) => {
   const placeholder = !lyrics.value.trim() && !data.hasReading;
   const detector = {'browser-swiftf0':'SwiftF0', 'browser-game':'GAME'}[data.detector] || 'YIN';
   get('summary').textContent = slots.length + ' 音 · ' + detector +
-    (data.reused ? ' · 分離音を再利用' : '') + (placeholder ? ' · 仮歌詞「ラ」' : '');
+    (data.aligned ? ' · カナ時刻推定' : '') + (data.reused ? ' · 分離音を再利用' : '') + (placeholder ? ' · 仮歌詞「ラ」' : '');
   draw();
-  ready(placeholder && auto.checked ? '読みを取得できなかったため仮歌詞を使いました。' : '解析が完了しました');
+  if (data.skippedTiming) ready('カナの時刻を推定できなかったため、歌詞の区間で割り当てました。');
+  else ready(placeholder && auto.checked ? '読みを取得できなかったため仮歌詞を使いました。' : '解析が完了しました');
   result.scrollIntoView({block:'nearest'});
 };
 run.onclick = async () => {

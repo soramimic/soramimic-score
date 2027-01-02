@@ -48,6 +48,13 @@ input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px
 <input id="game" type="file" accept=".onnx" multiple>
 <button id="forget" disabled>標準に戻す</button>
 </details>
+<details id="alignment">
+<summary>音声からカナの位置を推定する（試験版）</summary>
+<p>自動認識した歌詞の割り当てに使います。処理時間とメモリ使用量が増えます。専用の変換スクリプトで作成したファイルを選んでください。</p>
+<label for="ctc">カナの時刻推定モデル（kana-q8.onnx）</label>
+<input id="ctc" type="file" accept=".onnx">
+<button id="clearCtc" disabled>時刻推定モデルを外す</button>
+</details>
 <button id="prepare">解析の準備をする</button>
 </fieldset>
 <span role="status" id="status">解析プログラムを読み込み中…</span>

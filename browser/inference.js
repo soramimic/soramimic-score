@@ -3,6 +3,7 @@ import {load, fetchModel} from '@audio/neural-runtime';
 import resample from '@audio/resample-sinc';
 import {env, pipeline} from './node_modules/@huggingface/transformers/dist/transformers.web.min.js';
 import {MODEL_URL, track, segment} from './swift.mjs';
+import {emissions, kanaTimes} from './kana.mjs';
 import {openGame, releaseGame, gameNotes} from './game.mjs';
 import {speechRanges, trimLoops} from './speech.mjs';
 
@@ -125,4 +126,19 @@ export async function recognize(voice) {
     }
   }
   return lines;
+}
+
+export async function align(file, voice, kana) {
+  let model;
+  try {
+    status('カナの時刻推定モデルを読み込み中…');
+    model = await load(await file.arrayBuffer(), {...options,
+      sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
+    return kanaTimes(await emissions(model, voice, phase('カナの時刻を推定中')), kana);
+  } catch (error) {
+    console.warn(error);
+    return null;
+  } finally {
+    model?.free();
+  }
 }
