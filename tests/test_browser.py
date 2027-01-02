@@ -19,6 +19,13 @@ class BrowserTests(unittest.TestCase):
         self.assertIn("そら", files["srt"].decode())
         self.assertTrue(files["mid"].startswith(b"MThd"))
 
+    def test_extra_syllables_use_long_notes_before_short_attacks(self):
+        rows = [[0, 0.1, 57, 0.9], [0.2, 1.1, 60, 0.9]]
+        slots = browser_score(rows, "あいうえ").score.synthesis_plan
+        self.assertEqual([s.midi_pitch for s in slots], [57, 60, 60, 60])
+        self.assertEqual([round(s.start_sec, 2) for s in slots], [0, 0.2, 0.5, 0.8])
+        self.assertAlmostEqual(slots[-1].end_sec, 1.1)
+
     def test_placeholder_and_continuation(self):
         document = browser_score(self.rows, "")
         self.assertEqual(document.score.canonical_text, "ララ")

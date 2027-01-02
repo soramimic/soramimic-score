@@ -87,3 +87,13 @@ assert.deepEqual(calls, {vocals:4, recognize:4, melody:4});
 assert.equal(trimLoops('あ'.repeat(79)), 'あ'.repeat(79));
 assert.equal(trimLoops('あいうえおかきく'.repeat(11)), 'あいうえおかきく'.repeat(11));
 assert.equal(trimLoops('前' + 'あいう'.repeat(100) + '後'), '前' + 'あいう'.repeat(4) + '後');
+
+// A brief high-confidence glitch should not become a separate note.
+audio.fill(0.3);
+hz.fill(440, 42, 45);
+assert.deepEqual(notes().map(n => n[2]), [57]);
+hz.fill(440, 50);
+assert.deepEqual(notes().map(n => n[2]), [57, 69]);
+audio.fill(0);
+audio.fill(0.3, 0, 2 * 256);
+assert.deepEqual(notes(), []);
