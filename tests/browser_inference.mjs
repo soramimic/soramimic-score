@@ -11,7 +11,9 @@ const ranges = speechRanges(voice);
 assert.equal(ranges.length, 2);
 assert.equal(ranges[1][0] - ranges[0][1], 20 * rate);
 assert.ok(ranges[0][1] >= 5 * rate && ranges[1][0] <= 41 * rate);
+assert.deepEqual(speechRanges(voice, true), ranges);
 voice.fill(0.01);
+assert.deepEqual(speechRanges(voice, true), [[0, 28 * rate], [28 * rate, voice.length]]);
 assert.deepEqual(speechRanges(voice), [[0, voice.length]]);
 
 // Return a frame identifier so a duplicated or missing overlap is visible.

@@ -40,11 +40,12 @@ shutil.copytree(chibi / "dist/asr-v2/web", target / "chibi/dist/asr-v2/web",
 
 # Bundle the ONNX pipelines against the same CPU-only runtime.
 ort = "./node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs"
-subprocess.run([
-    str(modules / ".bin/esbuild"), "inference.js", "--bundle", "--format=esm",
-    "--minify", "--external:node:*", f"--outfile={target / 'inference.js'}",
-    *(f"--alias:onnxruntime-web{suffix}={ort}" for suffix in ("", "/wasm", "/webgpu", "/webgl")),
-], cwd=here, check=True)
+for entry in ("inference.js", "stage-worker.js"):
+    subprocess.run([
+        str(modules / ".bin/esbuild"), entry, "--bundle", "--format=esm",
+        "--minify", "--external:node:*", f"--outfile={target / entry}",
+        *(f"--alias:onnxruntime-web{suffix}={ort}" for suffix in ("", "/wasm", "/webgpu", "/webgl")),
+    ], cwd=here, check=True)
 for ext in ("wasm", "mjs"):
     shutil.copy(modules / f"onnxruntime-web/dist/ort-wasm-simd-threaded.{ext}", target)
 shutil.copy(modules / "kuromoji/build/kuromoji.js", target)

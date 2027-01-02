@@ -77,10 +77,7 @@ function configure() {
   statusLine.textContent = '設定を選び、解析の準備をしてください。';
 }
 split.onchange = auto.onchange = configure;
-fast.onchange = () => {
-  clearResult();
-  if (prepare.hidden) ready('分離設定を変更しました。');
-};
+fast.onchange = configure;
 const parallel = get('parallel');
 const parallelAvailable = self.crossOriginIsolated && navigator.hardwareConcurrency >= 12;
 get('parallelOption').hidden = !parallelAvailable;
@@ -111,7 +108,7 @@ prepare.onclick = () => {
   }
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, asr:asr.value, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, fast:fast.checked, asr:asr.value, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
 // A mono 16 kHz preview of the same separated audio passed to speech recognition.

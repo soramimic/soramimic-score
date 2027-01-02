@@ -1,7 +1,8 @@
 import {chibiChunks} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
 import {bytesToHex} from '@noble/hashes/utils';
-import {whisperCache} from './whisper.mjs';
+import {prepareStages, phase} from './staged.mjs';
+import {prepareWhisperFiles, whisperCache} from './whisper.mjs';
 import {separateVocals} from './vocals.mjs';
 import {models, REVISIONS} from '@audio/neural-separate';
 import {load, fetchModel} from '@audio/neural-runtime';
@@ -22,25 +23,39 @@ const threads = !self.crossOriginIsolated ? 1 : parallel && logical >= 12
 env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
+let runStage, deferred, staged, gameFiles;
 let session, recognizer, activeAsr, dictionary, tracker, game;
 const options = {backend:'wasm', threads, wasmPaths:base};
-export async function prepare(split, auto, files = [], asr = 'base') {
+export async function prepare(split, auto, files = [], asr = 'base', fast = false) {
+  staged = split && fast;
+  deferred = gameFiles = undefined;
   if (game) {
     releaseGame(game);
     game = null;
   }
   if (!split && !auto && !files.length) return;
-  if (split && !session) {
+  if (staged && session) {
+    await session.free();
+    session = null;
+  }
+  if (split && !(staged ? runStage : session)) {
     status('ボーカル分離モデルを読み込み中…');
     const {repo, file} = models.scnet;
     const bytes = await fetchModel('https://huggingface.co/' + repo + '/resolve/' + REVISIONS.scnet + '/' + file);
-    session = await load(bytes, {...options,
+    if (staged) runStage = await prepareStages(new Blob([bytes]), threads);
+    else session = await load(bytes, {...options,
       sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
   }
   if (files.length) {
     status('GAME を読み込み中…');
     try {
-      game = await openGame(files, bytes => load(bytes, options));
+      if (staged) {
+        // Validate the files without retaining a second WASM heap.
+        await runStage('validate', {gameFiles:files});
+        gameFiles = files;
+      } else {
+        game = await openGame(files, bytes => load(bytes, options));
+      }
     } catch (error) {
       throw Object.assign(new Error('GAME', {cause:error}), {game:true});
     }
@@ -53,7 +68,7 @@ export async function prepare(split, auto, files = [], asr = 'base') {
       tracker = null;
     }
   }
-  if (auto && recognizer && activeAsr !== asr) {
+  if (recognizer && (!auto || activeAsr !== asr || (staged && asr === 'small'))) {
     if (activeAsr === 'chibi') recognizer.recognizer.free();
     else await recognizer.dispose();
     recognizer = null;
@@ -74,15 +89,21 @@ export async function prepare(split, auto, files = [], asr = 'base') {
     const [model, revision] = small
       ? ['Xenova/whisper-small', '2d67713f236afa48a18992566e7647f6ca848e13']
       : ['Xenova/whisper-base', '64da57285918e20ea79ea5c88eed7197933abaa8'];
-    const url = `https://huggingface.co/${model}/resolve/${revision}/onnx/encoder_model_quantized.onnx`;
+    const root = `https://huggingface.co/${model}/resolve/${revision}/`;
+    const url = root + 'onnx/encoder_model_quantized.onnx';
     const store = await self.caches?.open('transformers-cache').catch(() => undefined);
+    activeAsr = asr;
+    if (small && staged) {
+      const {files} = await prepareWhisperFiles(store, root);
+      deferred = {files, url, modelName:model, revision};
+      return;
+    }
     env.customCache = whisperCache(store, url, fetchModel);
     env.useCustomCache = true;
     recognizer = await pipeline('automatic-speech-recognition', model, {
       revision, device:'wasm', dtype:'q8',
       ...(small ? {session_options:{enableCpuMemArena:false, enableMemPattern:false}} : {}),
     });
-    activeAsr = asr;
   }
 }
 
@@ -100,15 +121,10 @@ async function loadChibi(runtime) {
   return runtime.load(bytes);
 }
 
-function phase(label) {
-  const start = performance.now();
-  return (done, total) => {
-    const seconds = done ? Math.ceil((performance.now() - start) / 1000 * (total - done) / done) : 0;
-    status(label + ' ' + done + ' / ' + total + (seconds ? '（この工程は残り約' + seconds + '秒）' : ''));
-  };
-}
-
 export async function vocals(channels, split, fast) {
+  if (split && fast) {
+    return runStage('separate', {channels, originalRate:!!gameFiles}, channels.map(c => c.buffer));
+  }
   const mono = split ? await separateVocals(channels, session, fast, phase('ボーカル分離中'))
                      : new Float32Array(channels[0].length);
   if (!split) {
@@ -120,6 +136,10 @@ export async function vocals(channels, split, fast) {
 }
 
 export async function melody(voice, detectNotes, original) {
+  if (gameFiles) {
+    const {notes} = await runStage('game', {gameFiles, original}, [original.buffer]);
+    return {notes, source:'browser-game'};
+  }
   if (game) {
     const notes = await gameNotes(game, original, phase('GAME で音符を検出中'));
     return {notes, source:'browser-game'};
@@ -148,6 +168,11 @@ function transcriptLine(chunk, offset = 0) {
 }
 
 export async function recognize(voice) {
+  if (deferred) {
+    status('歌詞認識モデルを読み込み中…');
+    const {chunks} = await runStage('whisper', {...deferred, voice});
+    return chunks.map(({chunk, offset}) => transcriptLine(chunk, offset)).filter(line => line.text);
+  }
   const progress = phase('歌詞を認識中');
   if (activeAsr === 'chibi') {
     return chibiChunks(recognizer, voice, progress).map(chunk => transcriptLine(chunk));
@@ -175,6 +200,10 @@ export async function align(file, voice, kana) {
   let model;
   try {
     status('カナの時刻推定モデルを読み込み中…');
+    if (staged) {
+      const {times} = await runStage('align', {file, voice, kana});
+      return times;
+    }
     model = await load(await file.arrayBuffer(), {...options,
       sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
     return kanaTimes(await emissions(model, voice, phase('カナの時刻を推定中')), kana);

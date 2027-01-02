@@ -4,14 +4,14 @@ import separate, {models} from '../browser/node_modules/@audio/neural-separate/s
 
 // Simulate an estimate with a different gain in each window so a seam,
 // an incorrect denominator or a dropped tail changes the expected samples.
-function estimator() {
+function estimator(vocalOnly = false) {
   let iteration = 0;
   return {
     async run({mix_spec}) {
       const spec = mix_spec.data;
-      const data = new Float32Array(spec.length * 4);
+      const data = new Float32Array(spec.length * (vocalOnly ? 1 : 4));
       const gain = .25 * ++iteration;
-      for (let i = 0; i < spec.length; i++) data[3 * spec.length + i] = spec[i] * gain;
+      for (let i = 0; i < spec.length; i++) data[data.length - spec.length + i] = spec[i] * gain;
       return {result:{data}};
     },
   };
@@ -35,4 +35,12 @@ for (const [length, count, fast] of [[5555, 1, true], [size + 1000, 2, false], [
   assert.deepEqual(progress.at(-1), [progress.length - 1, progress.length]);
   assert.ok(expected.some(x => x !== 0));
   assert.ok(Buffer.from(actual.buffer).equals(Buffer.from(expected.buffer)), 'unexpected waveform difference');
+  if (fast) {
+    const vocals = await separateVocals(channels, estimator(true), fast, () => {}, true);
+    assert.ok(Buffer.from(vocals.buffer).equals(Buffer.from(expected.buffer)));
+  }
 }
+
+// Never apply the channel layout of the pinned graph to a different model.
+const {vocalGraph} = await import('../browser/scnet.mjs');
+assert.throws(() => vocalGraph(new Uint8Array([8, 8])), /Unsupported SCNet/);
