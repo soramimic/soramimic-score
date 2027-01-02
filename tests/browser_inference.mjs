@@ -13,8 +13,24 @@ assert.equal(ranges[1][0] - ranges[0][1], 20 * rate);
 assert.ok(ranges[0][1] >= 5 * rate && ranges[1][0] <= 41 * rate);
 assert.deepEqual(speechRanges(voice, true), ranges);
 voice.fill(0.01);
-assert.deepEqual(speechRanges(voice, true), [[0, 28 * rate], [28 * rate, voice.length]]);
+assert.deepEqual(speechRanges(voice, true), [[0, 25 * rate], [25 * rate, voice.length]]);
 assert.deepEqual(speechRanges(voice), [[0, voice.length]]);
+
+voice.fill(0, 23 * rate, 23.5 * rate);
+const [[, cut], [resume]] = speechRanges(voice, true);
+assert.equal(cut, resume);
+assert.ok(cut >= 23 * rate && cut <= 23.5 * rate);
+for (const length of [28 * rate, 28 * rate + 1, 240 * rate + 3]) {
+  const windows = speechRanges(new Float32Array(length).fill(0.2), true);
+  assert.equal(windows.length, Math.ceil(length / (28 * rate)));
+  let cursor = 0;
+  for (const [start, end] of windows) {
+    assert.equal(start, cursor);
+    assert.ok(end - start >= 14 * rate && end - start <= 28 * rate);
+    cursor = end;
+  }
+  assert.equal(cursor, length);
+}
 
 // Return a frame identifier so a duplicated or missing overlap is visible.
 const samples = Float32Array.from({length: 3012 * 256 + 100}, (_, i) => Math.floor(i / 256));
