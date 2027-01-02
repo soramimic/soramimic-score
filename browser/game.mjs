@@ -41,6 +41,34 @@ async function extract(model, samples) {
   return {durations, scores, presence, maskN};
 }
 
+// For borderline estimates, use stable pitches in the same recording
+// as a prior. A pitch halfway between semitones contributes no vote.
+// Keep the original rounding on short clips and for clear estimates.
+export function roundPitches(notes) {
+  const counts = new Float64Array(12);
+  const weight = distance => (1 - 2 * distance) ** 2;
+  for (const [, , pitch] of notes) {
+    const nearest = Math.round(pitch);
+    counts[nearest % 12] += weight(Math.abs(pitch - nearest));
+  }
+  const total = counts.reduce((a, b) => a + b, 0);
+  const floor = .01 * total;
+  return notes.map(([start, end, pitch, presence]) => {
+    const nearest = Math.round(pitch);
+    const distance = Math.abs(pitch - nearest);
+    const other = nearest + Math.sign(pitch - nearest);
+    let key = nearest;
+    if (total >= 24 && distance >= .3 && other >= 0 && other <= 127) {
+      // Exclude this note from its own vote. Compare only the two
+      // semitones bracketing the detector's estimate.
+      const here = floor + counts[nearest % 12] - weight(distance);
+      const there = floor + counts[other % 12];
+      if (distance + .08 * Math.log(there / here) > .5) key = other;
+    }
+    return [start, end, key, presence];
+  });
+}
+
 export async function gameNotes(model, samples, progress) {
   const step = 14 * rate;
   const total = Math.ceil(samples.length / step);
@@ -57,10 +85,10 @@ export async function gameNotes(model, samples, progress) {
       if (!maskN.data[i]) continue;
       const end = Math.min(samples.length / rate, time + durations.data[i]);
       const mid = (time + end) / 2;
-      const pitch = Math.round(scores.data[i]);
+      const pitch = scores.data[i];
       if (!Number.isFinite(end) || end < time) throw new Error('Invalid GAME duration');
       if (presence.data[i] && end > time && mid >= start / rate && mid < (start + step) / rate) {
-        if (!(pitch >= 0 && pitch <= 127)) throw new Error('Invalid GAME pitch');
+        if (!(Math.round(pitch) >= 0 && Math.round(pitch) <= 127)) throw new Error('Invalid GAME pitch');
         // Adjacent windows sum float32 durations from different origins.
         // Treat onsets less than one input sample apart as the same attack.
         while (notes.length && time - notes.at(-1)[0] < 1 / rate) notes.pop();
@@ -71,5 +99,5 @@ export async function gameNotes(model, samples, progress) {
       time = end;
     }
   }
-  return notes;
+  return roundPitches(notes);
 }
