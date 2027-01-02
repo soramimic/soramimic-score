@@ -21,6 +21,16 @@ class TestTranscriptionMetrics(unittest.TestCase):
         self.assertEqual(counts["note"], 0)
         self.assertEqual(counts["raw"], 0)
 
+    def test_octave_diagnostics_keep_the_same_time_shift_and_matching_rules(self):
+        ref = side(note(0), note(1, 72), note(2, 84), note(3, 74))
+        pred = side(note(2), note(3), note(4), note(4), note(5))
+        counts, _, _ = evaluate(ref, pred, 1)
+        self.assertEqual(counts["raw"], 0)
+        self.assertEqual(counts["aligned"], 1)
+        self.assertEqual(counts["note"], 1)
+        self.assertEqual(counts["pitch_class"], 3)
+        self.assertEqual(rates(counts)["pitch_class_f1"], 6 / 9)
+
     def test_duplicates_and_augmented_paths(self):
         self.assertEqual(matches({0: [0, 1], 1: [0]}), 2)
         counts, _, _ = evaluate(side(note(0)), side(note(0), note(0)), 0)

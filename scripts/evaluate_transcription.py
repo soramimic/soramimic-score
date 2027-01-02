@@ -2,7 +2,9 @@
 
 The input is a list of objects with reference and prediction fields. Each side
 contains text, kana and notes (start_sec, end_sec, midi_pitch, kana). Supply
-one global --octaves value for the whole run. Results contain only statistics.
+one global --octaves value for the whole run. For comparison, aligned_f1 corrects
+only timing and pitch_class_f1 ignores all octave differences after time alignment.
+Neither diagnostic changes the main metrics.
 """
 
 import argparse
@@ -96,6 +98,9 @@ def reading(s):
     return [m for m in kana_to_moras(s) if m not in SPECIAL_MORAS] if s else []
 
 
+F1_FIELDS = ("note", "offset", "joint", "raw", "aligned", "pitch_class")
+
+
 def evaluate(reference, prediction, octaves):
     ref, pred = (sorted(side["notes"], key=lambda n: n["start_sec"])
                  for side in (reference, prediction))
@@ -107,7 +112,7 @@ def evaluate(reference, prediction, octaves):
     shift = time_shift(ref, pred)
     keys = list(reading_keys(pred))
     starts = [p["start_sec"] for p in pred]
-    edges = {f: {} for f in ("note", "offset", "joint", "raw")}
+    edges = {f: {} for f in F1_FIELDS}
     differences = Counter()
     for i, (r, key) in enumerate(zip(ref, reading_keys(ref))):
         for raw in (False, True):
@@ -120,6 +125,10 @@ def evaluate(reference, prediction, octaves):
                         edges["raw"].setdefault(i, []).append(j)
                     continue
                 differences[round(delta)] += 1
+                if abs(delta) <= .5:
+                    edges["aligned"].setdefault(i, []).append(j)
+                if abs(math.remainder(delta, 12)) <= .5:
+                    edges["pitch_class"].setdefault(i, []).append(j)
                 if abs(delta - 12 * octaves) > .5:
                     continue
                 edges["note"].setdefault(i, []).append(j)
@@ -140,7 +149,7 @@ def evaluate(reference, prediction, octaves):
 
 def rates(counts):
     result = {f + "_f1": 2 * counts[f] / (counts["reference"] + counts["predicted"])
-              for f in ("note", "offset", "joint", "raw")}
+              for f in F1_FIELDS}
     for field in ("text", "kana"):
         result[field + "_error"] = counts[field + "_edits"] / counts[field] if counts[field] else None
     return result
