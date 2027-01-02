@@ -13,7 +13,7 @@
     "pyodide": "0.29.3"
   },
   "scripts": {
-    "test": "node ../tests/browser_inference.mjs && node ../tests/browser_whisper.mjs"
+    "test": "node ../tests/browser_inference.mjs && node ../tests/browser_whisper.mjs && node ../tests/browser_vocals.mjs"
   },
   "private": true,
   "name": "soramimic-score-browser"

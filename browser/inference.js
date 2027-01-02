@@ -2,7 +2,8 @@ import {chibiChunks} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
 import {bytesToHex} from '@noble/hashes/utils';
 import {whisperCache} from './whisper.mjs';
-import separate, {models, REVISIONS} from '@audio/neural-separate';
+import {separateVocals} from './vocals.mjs';
+import {models, REVISIONS} from '@audio/neural-separate';
 import {load, fetchModel} from '@audio/neural-runtime';
 import resample from '@audio/resample-sinc';
 import {env, pipeline} from './node_modules/@huggingface/transformers/dist/transformers.web.min.js';
@@ -108,20 +109,12 @@ function phase(label) {
 }
 
 export async function vocals(channels, split, fast) {
-  if (split) {
-    const progress = phase('ボーカル分離中');
-    const {stems} = await separate(channels, {
-      sampleRate:44100, model:'scnet', targets:['vocals'],
-      // Keep at least the 10% crossfade at each segment boundary.
-      step:fast ? 0.85 : 0.7,
-      session:() => ({...session, free:undefined}),
-      progress:({chunk,totalChunks}) => progress(chunk - 1, totalChunks),
-    });
-    channels = stems.vocals;
-  }
-  const mono = new Float32Array(channels[0].length);
-  for (const channel of channels) {
-    for (let i=0; i<mono.length; i++) mono[i] += channel[i] / channels.length;
+  const mono = split ? await separateVocals(channels, session, fast, phase('ボーカル分離中'))
+                     : new Float32Array(channels[0].length);
+  if (!split) {
+    for (const channel of channels) {
+      for (let i=0; i<mono.length; i++) mono[i] += channel[i] / channels.length;
+    }
   }
   return {voice:resample(mono, {from:44100,to:16000}), original:game ? mono : undefined};
 }
