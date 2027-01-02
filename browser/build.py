@@ -50,6 +50,7 @@ notices = [
     "Transformers.js and Kuromoji.js (Apache-2.0)",
 ]
 for name in ("@audio/neural-separate/NOTICE", "fourier-transform/LICENSE",
-             "@huggingface/transformers/LICENSE", "kuromoji/NOTICE.md"):
+             "@huggingface/transformers/LICENSE", "kuromoji/NOTICE.md", "protobufjs/LICENSE", "long/LICENSE",
+             *sorted(str(path.relative_to(modules)) for path in modules.glob("@protobufjs/*/LICENSE"))):
     notices.append((modules / name).read_text(encoding="utf-8"))
 (target / "licenses.txt").write_text("\n\n".join(notices), encoding="utf-8")

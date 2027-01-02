@@ -40,6 +40,8 @@ input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px
 <label><input type="checkbox" id="split" checked>ボーカルを分離する</label>
 <label><input type="checkbox" id="fast">高速モード（分離時間を短縮します。伴奏が残る場合があります）</label>
 <label><input type="checkbox" id="auto" checked>日本語の歌詞を自動認識する</label>
+<label id="smallOption"><input type="checkbox" id="small">歌詞認識に Whisper Small を使う（試験版）</label>
+<p id="smallHelp" hidden>初回に約250 MBのモデルを取得します。標準の Whisper Base より時間とメモリを使います。</p>
 <p>準備中に必要なモデルを Hugging Face と GitHub から取得します。標準の音高推定には SwiftF0 を使い、利用できない場合は YIN に切り替えます。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
 <details>
 <summary>音符検出に手元の GAME モデルを使う（試験版）</summary>

@@ -81,18 +81,19 @@ def _aligned_batches(notes, units, times):
 
 
 def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin",
-                  kana_times=None):
+                  kana_times=None, small=False):
     sources = ("scnet", detector) if separated else (detector,)
     notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
                   for i, (start, end, pitch, confidence) in enumerate(rows))
     if not notes:
         raise ValueError("音高を検出できません。歌声がはっきりした音源でお試しください。")
     lines = ["".join(line.split()) for line in lyrics.splitlines() if line.strip()]
+    automatic = not lines and bool(recognized)
     if lines:
         source = "supplied-kana"
         readings = [katakana(line) for line in lines]
     elif recognized:
-        source = "whisper-base-kuromoji"
+        source = "whisper-small-kuromoji" if small else "whisper-base-kuromoji"
         lines = [item["text"] for item in recognized]
         readings = [item["kana"] for item in recognized]
     else:
@@ -101,9 +102,9 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         readings = lines
 
     spans, units, batches = [], [], []
-    aligned = (source == "whisper-base-kuromoji" and kana_times is not None
+    aligned = (automatic and kana_times is not None
                and len(kana_times) == sum(map(len, readings)))
-    timed = not aligned and source == "whisper-base-kuromoji" and len(notes) >= len(lines)
+    timed = not aligned and automatic and len(notes) >= len(lines)
     offset = 0
     for i, (line, kana) in enumerate(zip(lines, readings, strict=True)):
         try:
@@ -130,7 +131,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     notes = tuple(n for candidates, _, _ in batches for n in candidates)
     groups = [g for _, ids, _ in batches for g in ids]
     observed = [u for _, _, observations in batches for u in observations]
-    detail = ({"segments": list(recognized)} if source == "whisper-base-kuromoji" else {})
+    detail = ({"segments": list(recognized)} if automatic else {})
     if aligned:
         detail["kana_start_sec"] = kana_times
     # GAME provides a binary presence mask, not a pitch probability.
@@ -146,7 +147,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null"):
+def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null", small=False):
     document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json),
-                             separated, detector, json.loads(times_json))
+                             separated, detector, json.loads(times_json), small)
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}

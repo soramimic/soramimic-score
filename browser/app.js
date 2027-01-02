@@ -62,7 +62,11 @@ get('clearCtc').onclick = () => {
   ctc.value = '';
   ctc.onchange();
 };
+const small = get('small');
+small.onchange = configure;
 function configure() {
+  get('smallOption').hidden = !auto.checked;
+  get('smallHelp').hidden = !auto.checked || !small.checked;
   get('alignment').hidden = !auto.checked;
   fast.disabled = !split.checked;
   clearResult();
@@ -81,7 +85,7 @@ worker.onerror = () => { statusLine.textContent = '起動に失敗しました�
 prepare.onclick = () => {
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, small:small.checked, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
 // A mono 16 kHz preview of the same separated audio passed to Whisper.
