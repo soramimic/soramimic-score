@@ -207,14 +207,14 @@ function receive({data}) {
 run.onclick = async () => {
   clearResult();
   const source = file.files[0];
-  if (source.size > 50000000) return ready('50 MB以内の音源を選んでください。');
+  if (source.size > 64000000) return ready('64 MB以内の音源を選んでください。');
   controls.disabled = settings.disabled = true;
   statusLine.textContent = '音源を読み込み中…';
   try {
     const rate = split.checked || auto.checked || game.files.length ? 44100 : 8000;
     const decoder = new OfflineAudioContext(1, 1, rate);
     const buffer = await decoder.decodeAudioData(await source.arrayBuffer());
-    if (buffer.duration > 300) return ready('5分以内の音源を選んでください。');
+    if (buffer.duration > 360) return ready('6分以内の音源を選んでください。');
     const count = split.checked ? Math.min(2,buffer.numberOfChannels) : 1;
     const channels = Array.from({length:count}, () => new Float32Array(buffer.length));
     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {

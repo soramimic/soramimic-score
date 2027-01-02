@@ -149,7 +149,7 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 
 ### 音源を送信せずに端末の CPU で解析する
 
-「解析の準備をする」を押し、準備が完了したら音源（5 分、50 MB まで）を選んで「解析する」を押します。
+「解析の準備をする」を押し、準備が完了したら音源（6 分、64 MB まで）を選んで「解析する」を押します。
 ブラウザは準備中に、ボーカル分離用の [SCNet](https://huggingface.co/audiojs/scnet) と歌詞認識用の [Whisper Base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
 「歌詞認識モデル」で [chibi-asr v2](https://huggingface.co/simulacra-inc/chibi-asr-v2)（約29 MB）を選ぶと、[chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) で30秒ずつ認識します。区切りで言葉が途切れたり、音符への割り当てがずれたりする場合があります。
 歌詞の認識には [Whisper Small](https://huggingface.co/Xenova/whisper-small)（約250 MB）も選べます。標準の Base より処理時間とメモリを要します。
