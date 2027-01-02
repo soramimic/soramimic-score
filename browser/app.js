@@ -216,17 +216,30 @@ run.onclick = async () => {
     const buffer = await decoder.decodeAudioData(await source.arrayBuffer());
     if (buffer.duration > 360) return ready('6分以内の音源を選んでください。');
     const count = split.checked ? Math.min(2,buffer.numberOfChannels) : 1;
-    const channels = Array.from({length:count}, () => new Float32Array(buffer.length));
-    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-      const channel = buffer.getChannelData(ch);
-      const output = channels[ch % count];
-      const scale = Math.ceil((buffer.numberOfChannels - ch % count) / count);
-      for (let i = 0; i < output.length; i++) output[i] += channel[i] / scale;
-    }
+    // The decoded buffer is disposable. Transfer its channels directly
+    // for mono/stereo input and only allocate a mix when reducing channels.
+    const channels = Array.from({length:count}, (_, i) => {
+      if (buffer.numberOfChannels === count) return buffer.getChannelData(i);
+      const output = new Float32Array(buffer.length);
+      const scale = Math.ceil((buffer.numberOfChannels - i) / count);
+      for (let ch = i; ch < buffer.numberOfChannels; ch += count) {
+        const channel = buffer.getChannelData(ch);
+        for (let j = 0; j < output.length; j++) output[j] += channel[j] / scale;
+      }
+      return output;
+    });
     statusLine.textContent = '端末のCPUで解析中…';
-    worker.postMessage({
-      channels, fileId, split:split.checked, fast:fast.checked, auto:auto.checked, lyrics:lyrics.value,
-    }, channels.map(c => c.buffer));
+    const job = {
+      fileId, split:split.checked, fast:fast.checked, auto:auto.checked, lyrics:lyrics.value,
+    };
+    const send = inputs => worker.postMessage({...job, channels:inputs}, inputs.map(c => c.buffer));
+    try {
+      send(channels);
+    } catch (error) {
+      // Some implementations may retain ownership of AudioBuffer storage.
+      if (error.name !== 'DataCloneError') throw error;
+      send(channels.map(c => c.slice()));
+    }
   } catch {
     ready('音源を読み込めません。WAVなど再生可能なファイルを選んでください。');
   }
