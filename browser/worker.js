@@ -4,9 +4,13 @@ async function boot() {
   const [py, archive] = await Promise.all([loadPyodide(), fetch('score.zip')]);
   py.unpackArchive(await archive.arrayBuffer(), 'zip');
   const render = py.runPython('from adapter import render\nrender');
-  let inference;
+  let inference, cache;
   self.onmessage = async ({data}) => {
     const {split, auto, channels, lyrics} = data;
+    if (data.reset) {
+      cache = undefined;
+      return;
+    }
     if (data.prepare) {
       try {
         if (split || auto) {
@@ -22,15 +26,38 @@ async function boot() {
       return;
     }
     try {
-      const {samples, lines} = split || auto
-        ? await inference.analyze(channels, split, auto, data.fast)
-        : {samples:channels[0], lines:[]};
+      let lines = [], reused = false, melody;
+      if (split || auto) {
+        // Only the most recent input is kept in memory. Transcript and
+        // melody remain independent of the user's manually supplied kana.
+        const key = JSON.stringify([data.fileId, split, split && data.fast]);
+        reused = cache?.key === key;
+        if (!reused) {
+          cache = undefined;
+          const voice = await inference.vocals(channels, split, data.fast);
+          cache = {key, voice};
+        }
+        if (split) {
+          const vocals = cache.voice.slice();
+          postMessage({vocals}, [vocals.buffer]);
+        }
+        if (auto && !lyrics.trim()) {
+          cache.lines ??= await inference.recognize(cache.voice);
+          postMessage({transcript:cache.lines});
+          lines = cache.lines.filter(line => line.kana);
+        }
+        cache.melody ??= await inference.melody(cache.voice, detectNotes);
+        melody = cache.melody;
+      } else {
+        cache = undefined;
+        melody = {source:'browser-yin', notes:detectNotes(channels[0])};
+      }
       postMessage({progress:'楽譜を作成中…'});
-      const notes = detectNotes(samples);
-      const result = render(JSON.stringify(notes), lyrics, JSON.stringify(lines), split);
+      const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
+                            split, melody.source);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
-        postMessage({files, hasReading:lines.length > 0});
+        postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split});
       } finally {
         result.destroy();
       }

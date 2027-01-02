@@ -2,6 +2,9 @@ import separate, {models, REVISIONS} from '@audio/neural-separate';
 import {load, fetchModel} from '@audio/neural-runtime';
 import resample from '@audio/resample-sinc';
 import {env, pipeline} from './node_modules/@huggingface/transformers/dist/transformers.web.min.js';
+import {MODEL_URL, track, segment} from './swift.mjs';
+import {speechRanges, trimLoops} from './speech.mjs';
+
 const base = new URL('./', self.location.href).href;
 env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = base;
@@ -9,14 +12,24 @@ const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurr
 env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
-let session, recognizer, dictionary;
+let session, recognizer, dictionary, tracker;
+const options = {backend:'wasm', threads, wasmPaths:base};
 export async function prepare(split, auto) {
   if (split && !session) {
     status('ボーカル分離モデルを読み込み中…');
     const {repo, file} = models.scnet;
     const bytes = await fetchModel('https://huggingface.co/' + repo + '/resolve/' + REVISIONS.scnet + '/' + file);
-    session = await load(bytes, {backend:'wasm', threads, wasmPaths:base,
+    session = await load(bytes, {...options,
       sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
+  }
+  if (!tracker) {
+    status('音高推定モデルを読み込み中…');
+    try {
+      tracker = await load(await fetchModel(MODEL_URL), options);
+    } catch {
+      // The bundled YIN detector is always available, even offline.
+      tracker = null;
+    }
   }
   if (auto && !recognizer) {
     status('日本語の読み辞書を準備中…');
@@ -30,14 +43,23 @@ export async function prepare(split, auto) {
   }
 }
 
-export async function analyze(channels, split, auto, fast = false) {
+function phase(label) {
+  const start = performance.now();
+  return (done, total) => {
+    const seconds = done ? Math.ceil((performance.now() - start) / 1000 * (total - done) / done) : 0;
+    status(label + ' ' + done + ' / ' + total + (seconds ? '（この工程は残り約' + seconds + '秒）' : ''));
+  };
+}
+
+export async function vocals(channels, split, fast) {
   if (split) {
+    const progress = phase('ボーカル分離中');
     const {stems} = await separate(channels, {
       sampleRate:44100, model:'scnet', targets:['vocals'],
       // Keep at least the 10% crossfade at each segment boundary.
-      step:fast ? 0.85 : 0.5,
+      step:fast ? 0.85 : 0.7,
       session:() => ({...session, free:undefined}),
-      progress:({chunk,totalChunks}) => status('ボーカル分離中 ' + chunk + ' / ' + totalChunks),
+      progress:({chunk,totalChunks}) => progress(chunk - 1, totalChunks),
     });
     channels = stems.vocals;
   }
@@ -45,24 +67,44 @@ export async function analyze(channels, split, auto, fast = false) {
   for (const channel of channels) {
     for (let i=0; i<mono.length; i++) mono[i] += channel[i] / channels.length;
   }
-  const voice = resample(mono, {from:44100,to:16000});
-  if (split) {
-    const preview = voice.slice();
-    postMessage({vocals:preview}, [preview.buffer]);
+  return resample(mono, {from:44100,to:16000});
+}
+
+export async function melody(voice, detectNotes) {
+  status('音高と音符の区切りを推定中…');
+  if (tracker) {
+    try {
+      const frames = await track(tracker, voice);
+      const notes = segment(voice, frames);
+      if (notes.length) return {notes, source:'browser-swiftf0'};
+    } catch {
+      tracker.free();
+      tracker = null;
+    }
   }
+  return {notes:detectNotes(resample(voice, {from:16000,to:8000})), source:'browser-yin'};
+}
+
+export async function recognize(voice) {
   const lines = [];
-  if (auto) {
-    status('歌詞を認識中…');
-    const result = await recognizer(voice, {
+  const ranges = speechRanges(voice);
+  const progress = phase('歌詞を認識中');
+  const chunks = ranges.reduce((n, [a, b]) =>
+    n + 1 + Math.ceil(Math.max(0, b - a - 28 * 16000) / (20 * 16000)), 0);
+  let done = 0;
+  if (chunks) progress(0, chunks);
+  for (const [start, end] of ranges) {
+    const result = await recognizer(voice.subarray(start, end), {
+      streamer:{put() {}, end() { progress(++done, chunks); }},
       language:'ja', task:'transcribe', chunk_length_s:28, stride_length_s:4, return_timestamps:true,
     });
     for (const chunk of result.chunks) {
-      const text = chunk.text.trim();
+      const text = trimLoops(chunk.text.trim());
       const kana = dictionary.tokenize(text).map(t => t.pronunciation || t.reading || t.surface_form)
         .join('').replace(/[^ぁ-ゖァ-ヴー]/gu,'');
-      if (text) lines.push({text, kana, timestamp:chunk.timestamp});
+      const timestamp = chunk.timestamp.map(t => t == null ? null : t + start / 16000);
+      if (text) lines.push({text, kana, timestamp});
     }
-    postMessage({transcript:lines});
   }
-  return {lines:lines.filter(line => line.kana), samples:resample(voice,{from:16000,to:8000})};
+  return lines;
 }

@@ -38,8 +38,8 @@ def _allocate(notes, units):
     return notes, groups, observed
 
 
-def browser_score(rows, lyrics, recognized=(), separated=False):
-    sources = ("scnet", "browser-yin") if separated else ("browser-yin",)
+def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin"):
+    sources = ("scnet", detector) if separated else (detector,)
     notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
                   for i, (start, end, pitch, confidence) in enumerate(rows))
     if not notes:
@@ -83,7 +83,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False):
     groups = [g for _, ids, _ in batches for g in ids]
     observed = [u for _, _, observations in batches for u in observations]
     detail = ({"segments": list(recognized)} if source == "whisper-base-kuromoji" else {})
-    evidence = (Evidence("pitch", "browser-yin", "monophonic", 0.8),
+    evidence = (Evidence("pitch", detector, "monophonic", 0.8),
                 Evidence("timing", source, "proportional-note-allocation", 0.5, detail))
     ir = build_known_lyrics_document("\n".join(lines), spans, observed, evidence)
     links = tuple(Link(f"link-{i}", (unit.id,), ids,
@@ -93,6 +93,6 @@ def browser_score(rows, lyrics, recognized=(), separated=False):
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics, recognized_json="[]", separated=False):
-    document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json), separated)
+def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin"):
+    document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json), separated, detector)
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}

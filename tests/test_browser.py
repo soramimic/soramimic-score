@@ -88,3 +88,13 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([n[2] for n in notes], [57, 58])
         self.assertAlmostEqual(notes[0][1], 1, delta=0.04)
         self.assertEqual(notes[0][1], notes[1][0])
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_inference_windows_and_note_boundaries(self):
+        subprocess.run(["node", Path(__file__).with_name("browser_inference.mjs")], check=True)
+
+    def test_pitch_detector_provenance(self):
+        files = render(json.dumps(self.rows), "", "[]", True, "browser-swiftf0")
+        observations = loads(files["json"]).observations
+        self.assertEqual(observations.evidence[0].source, "browser-swiftf0")
+        self.assertEqual(observations.note_candidates[0].sources, ("scnet", "browser-swiftf0"))
