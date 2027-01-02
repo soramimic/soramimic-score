@@ -42,6 +42,16 @@ file.onchange = () => {
   ready('');
 };
 lyrics.oninput = () => { clearResult(); ready(''); };
+const game = get('game'), forget = get('forget');
+game.onchange = () => {
+  forget.disabled = !game.files.length;
+  worker.postMessage({reset:true});
+  configure();
+};
+forget.onclick = () => {
+  game.value = '';
+  game.onchange();
+};
 function configure() {
   fast.disabled = !split.checked;
   clearResult();
@@ -60,7 +70,7 @@ worker.onerror = () => { statusLine.textContent = '起動に失敗しました�
 prepare.onclick = () => {
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
 // A mono 16 kHz preview of the same separated audio passed to Whisper.
@@ -104,7 +114,7 @@ worker.onmessage = ({data}) => {
   }
   if (data.retry) {
     configure();
-    statusLine.textContent = 'モデルを読み込めません。接続を確認して再試行してください。';
+    statusLine.textContent = data.modelError ? 'GAME の4ファイルを確認するか、標準に戻してください。' : 'モデルを読み込めません。接続を確認して再試行してください。';
     return;
   }
   if (data.ready) {
@@ -139,7 +149,7 @@ worker.onmessage = ({data}) => {
   }
   canvas.hidden = false;
   const placeholder = !lyrics.value.trim() && !data.hasReading;
-  const detector = data.detector === 'browser-swiftf0' ? 'SwiftF0' : 'YIN';
+  const detector = {'browser-swiftf0':'SwiftF0', 'browser-game':'GAME'}[data.detector] || 'YIN';
   get('summary').textContent = slots.length + ' 音 · ' + detector +
     (data.reused ? ' · 分離音を再利用' : '') + (placeholder ? ' · 仮歌詞「ラ」' : '');
   draw();
@@ -153,7 +163,7 @@ run.onclick = async () => {
   controls.disabled = settings.disabled = true;
   statusLine.textContent = '音源を読み込み中…';
   try {
-    const rate = split.checked || auto.checked ? 44100 : 8000;
+    const rate = split.checked || auto.checked || game.files.length ? 44100 : 8000;
     const decoder = new OfflineAudioContext(1, 1, rate);
     const buffer = await decoder.decodeAudioData(await source.arrayBuffer());
     if (buffer.duration > 300) return ready('5分以内の音源を選んでください。');

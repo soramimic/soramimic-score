@@ -50,7 +50,7 @@ const calls = {vocals:0, recognize:0, melody:0};
 const messages = [];
 const pipeline = {
   prepare() {},
-  vocals() { calls.vocals++; return new Float32Array(2); },
+  vocals() { calls.vocals++; return {voice:new Float32Array(2)}; },
   recognize() { calls.recognize++; return [{text:'test', kana:'テスト'}]; },
   melody() { calls.melody++; return {notes:[], source:'browser-swiftf0'}; },
 };
@@ -97,3 +97,35 @@ assert.deepEqual(notes().map(n => n[2]), [57, 69]);
 audio.fill(0);
 audio.fill(0.3, 0, 2 * 256);
 assert.deepEqual(notes(), []);
+
+// Local ONNX selection is atomic, including cleanup after a partial failure.
+const {openGame, gameNotes} = await import('../browser/game.mjs');
+const models = ['encoder','segmenter','bd2dur','estimator'].map(name =>
+  ({name:name + '.onnx', arrayBuffer:async () => name}));
+let released = 0;
+await assert.rejects(openGame(models.slice(1), () => assert.fail()), /Missing GAME/);
+await assert.rejects(openGame(models, async name => {
+  if (name === 'bd2dur') throw new Error('bad graph');
+  return {free() { released++; }};
+}), /bad graph/);
+assert.equal(released, 2);
+
+let windowIndex = 0;
+const fake = {
+  encoder:{run({waveform}) {
+    assert.equal(waveform.data.length, 15 * 44100);
+    return {maskT:{data:[1], dims:[1,1]}};
+  }},
+  segmenter:{run() { return {}; }},
+  bd2dur:{run() {
+    const data = windowIndex++ ? [0.5,1,13.5] : [13.5,1,0.5];
+    return {durations:{data}, maskN:{data:[1,1,1]}};
+  }},
+  estimator:{run() {
+    return {scores:{data:[55,64.2,71]}, presence:{data:[0,1,0]}};
+  }},
+};
+const calls2 = [];
+const stitched = await gameNotes(fake, new Float32Array(28 * 44100), (i,n) => calls2.push([i,n]));
+assert.deepEqual(calls2, [[0,2],[1,2]]);
+assert.deepEqual(stitched, [[13.5,14.5,64,1]]);

@@ -4,7 +4,7 @@ async function boot() {
   const [py, archive] = await Promise.all([loadPyodide(), fetch('score.zip')]);
   py.unpackArchive(await archive.arrayBuffer(), 'zip');
   const render = py.runPython('from adapter import render\nrender');
-  let inference, cache;
+  let inference, cache, useGame = false;
   self.onmessage = async ({data}) => {
     const {split, auto, channels, lyrics} = data;
     if (data.reset) {
@@ -13,29 +13,31 @@ async function boot() {
     }
     if (data.prepare) {
       try {
-        if (split || auto) {
+        const selected = Boolean(data.models?.length);
+        if (selected || useGame || split || auto) {
           inference ??= await import('./inference.js');
           if (auto && !self.kuromoji) importScripts('kuromoji.js');
-          await inference.prepare(split, auto);
+          await inference.prepare(split, auto, data.models);
+          useGame = selected;
         }
         postMessage({ready:true});
       } catch (error) {
         console.error(error);
-        postMessage({retry:true});
+        postMessage({retry:true, modelError:error.game});
       }
       return;
     }
     try {
       let lines = [], reused = false, melody;
-      if (split || auto) {
+      if (split || auto || useGame) {
         // Only the most recent input is kept in memory. Transcript and
         // melody remain independent of the user's manually supplied kana.
         const key = JSON.stringify([data.fileId, split, split && data.fast]);
         reused = cache?.key === key;
         if (!reused) {
           cache = undefined;
-          const voice = await inference.vocals(channels, split, data.fast);
-          cache = {key, voice};
+          const {voice, original} = await inference.vocals(channels, split, data.fast);
+          cache = {key, voice, original};
         }
         if (split) {
           const vocals = cache.voice.slice();
@@ -46,7 +48,8 @@ async function boot() {
           postMessage({transcript:cache.lines});
           lines = cache.lines.filter(line => line.kana);
         }
-        cache.melody ??= await inference.melody(cache.voice, detectNotes);
+        cache.melody ??= await inference.melody(cache.voice, detectNotes, cache.original);
+        cache.original = undefined;
         melody = cache.melody;
       } else {
         cache = undefined;

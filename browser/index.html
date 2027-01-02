@@ -40,7 +40,14 @@ input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px
 <label><input type="checkbox" id="split" checked>ボーカルを分離する</label>
 <label><input type="checkbox" id="fast">高速モード（分離時間を短縮します。伴奏が残る場合があります）</label>
 <label><input type="checkbox" id="auto" checked>日本語の歌詞を自動認識する</label>
-<p>準備中に必要なモデルを Hugging Face と GitHub から取得します。音高推定には SwiftF0 を使い、利用できない場合は YIN に切り替えます。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
+<p>準備中に必要なモデルを Hugging Face と GitHub から取得します。標準の音高推定には SwiftF0 を使い、利用できない場合は YIN に切り替えます。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
+<details>
+<summary>音符検出に手元の GAME モデルを使う（試験版）</summary>
+<p>ボーカル分離音か独唱向けです。処理時間とメモリ使用量が増えます。信頼できる GAME 1.0.3 medium の encoder.onnx、segmenter.onnx、bd2dur.onnx、estimator.onnx をまとめて選択してください。</p>
+<label for="game">GAME のモデルファイル</label>
+<input id="game" type="file" accept=".onnx" multiple>
+<button id="forget" disabled>標準に戻す</button>
+</details>
 <button id="prepare">解析の準備をする</button>
 </fieldset>
 <span role="status" id="status">解析プログラムを読み込み中…</span>

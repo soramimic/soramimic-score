@@ -3,6 +3,7 @@ import {load, fetchModel} from '@audio/neural-runtime';
 import resample from '@audio/resample-sinc';
 import {env, pipeline} from './node_modules/@huggingface/transformers/dist/transformers.web.min.js';
 import {MODEL_URL, track, segment} from './swift.mjs';
+import {openGame, releaseGame, gameNotes} from './game.mjs';
 import {speechRanges, trimLoops} from './speech.mjs';
 
 const base = new URL('./', self.location.href).href;
@@ -12,9 +13,14 @@ const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurr
 env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
-let session, recognizer, dictionary, tracker;
+let session, recognizer, dictionary, tracker, game;
 const options = {backend:'wasm', threads, wasmPaths:base};
-export async function prepare(split, auto) {
+export async function prepare(split, auto, files = []) {
+  if (game) {
+    releaseGame(game);
+    game = null;
+  }
+  if (!split && !auto && !files.length) return;
   if (split && !session) {
     status('ボーカル分離モデルを読み込み中…');
     const {repo, file} = models.scnet;
@@ -22,7 +28,14 @@ export async function prepare(split, auto) {
     session = await load(bytes, {...options,
       sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
   }
-  if (!tracker) {
+  if (files.length) {
+    status('GAME を読み込み中…');
+    try {
+      game = await openGame(files, bytes => load(bytes, options));
+    } catch (error) {
+      throw Object.assign(new Error('GAME', {cause:error}), {game:true});
+    }
+  } else if (!tracker) {
     status('音高推定モデルを読み込み中…');
     try {
       tracker = await load(await fetchModel(MODEL_URL), options);
@@ -67,10 +80,14 @@ export async function vocals(channels, split, fast) {
   for (const channel of channels) {
     for (let i=0; i<mono.length; i++) mono[i] += channel[i] / channels.length;
   }
-  return resample(mono, {from:44100,to:16000});
+  return {voice:resample(mono, {from:44100,to:16000}), original:game ? mono : undefined};
 }
 
-export async function melody(voice, detectNotes) {
+export async function melody(voice, detectNotes, original) {
+  if (game) {
+    const notes = await gameNotes(game, original, phase('GAME で音符を検出中'));
+    return {notes, source:'browser-game'};
+  }
   status('音高と音符の区切りを推定中…');
   if (tracker) {
     try {
