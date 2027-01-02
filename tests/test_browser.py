@@ -103,6 +103,21 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([s.kana for s in manual.score.synthesis_plan], ["キャ", "ー", "ク", "ー"])
         self.assertNotIn("kana_start_sec", manual.observations.evidence[-1].detail)
 
+    def test_game_assigns_early_syllable_to_next_attack_across_rest(self):
+        rows = [[0, .3, 60, 1], [.6, 1, 62, 1]]
+        lines = [{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}]
+        doc = browser_score(rows, "", lines, detector="browser-game", kana_times=[0, .4])
+        self.assertEqual([(s.kana, s.start_sec, s.end_sec) for s in doc.score.synthesis_plan],
+                         [("ア", 0, .3), ("イ", .6, 1)])
+
+    def test_game_keeps_late_syllable_on_sustain_and_reserves_next_attack(self):
+        rows = [[0, .8, 60, 1], [.8, 1, 62, 1]]
+        lines = [{"text": "あいう", "kana": "アイウ", "timestamp": [0, 1]}]
+        doc = browser_score(rows, "", lines, detector="browser-game", kana_times=[0, .65, .74])
+        self.assertEqual([(s.kana, s.midi_pitch) for s in doc.score.synthesis_plan],
+                         [("ア", 60), ("イ", 60), ("ウ", 62)])
+        self.assertAlmostEqual(doc.score.synthesis_plan[1].start_sec, .71)
+
     def test_ctc_preserves_unequal_syllable_durations_within_a_pitch(self):
         lines = [{"text": "きゃく", "kana": "キャク", "timestamp": [0, 1]}]
         rows = [[0, 1, 63, .9]]
