@@ -117,7 +117,7 @@ audio.fill(0.3, 0, 2 * 256);
 assert.deepEqual(notes(), []);
 
 // Local ONNX selection is atomic, including cleanup after a partial failure.
-const {openGame, gameNotes, roundPitches} = await import('../browser/game.mjs');
+const {openGame, gameNotes, roundPitches, splitPitch} = await import('../browser/game.mjs');
 const models = ['encoder','segmenter','bd2dur','estimator'].map(name =>
   ({name:name + '.onnx', arrayBuffer:async () => name}));
 let released = 0;
@@ -297,4 +297,14 @@ import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
   lines[4].timestamp[0] -= .2;
   lines[3].text = 'い';
   assert.equal(check().length, 11);
+}
+
+// An attack and sustain within one detector note can have different periods.
+{
+  const voice = Float32Array.from({length:8000}, (_, i) =>
+    Math.sin(2 * Math.PI * (i < 4000 ? 440 : 493.88) * i / 16000));
+  assert.equal(splitPitch(voice, 0, .25, 69), 69);
+  assert.equal(splitPitch(voice, .25, .5, 69), 71);
+  assert.equal(splitPitch(voice, .3, .35, 69), 69);
+  assert.equal(splitPitch(new Float32Array(8000), .25, .5, 69), 69);
 }

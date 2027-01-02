@@ -101,3 +101,37 @@ export async function gameNotes(model, samples, progress) {
   }
   return roundPitches(notes);
 }
+
+// A single GAME sustain may cover several sung syllables. Compare nearby
+// periods on the separated 16 kHz voice after the syllable boundaries settle.
+export function splitPitch(voice, start, end, pitch) {
+  if (end - start < .07 || pitch < 36 || pitch > 96) return pitch;
+  const support = key => {
+    const lag = Math.round(16000 / (440 * 2 ** ((key - 69) / 12)));
+    const scores = [];
+    for (let i = 0; i < 5; i++) {
+      // Skip the start of a consonant. Use 36 ms of audio centered on
+      // each probe and compare samples one candidate period apart.
+      const center = Math.round(16000 * (start + .03 + i / 4 * (end - start - .048)));
+      const first = center - Math.floor(lag / 2) - 288;
+      const stop = Math.min(first + 576, voice.length - lag);
+      let cross = 0, power = 0;
+      for (let j = Math.max(0, first); j < stop; j++) {
+        const a = voice[j], b = voice[j + lag];
+        cross += a * b;
+        power += a * a + b * b;
+      }
+      scores.push(2 * cross / (power + 1e-8));
+    }
+    return scores.sort((a, b) => a - b)[2];
+  };
+  const original = support(pitch);
+  if (original >= .9) return pitch;
+  let best = original, key = pitch;
+  for (let candidate = pitch - 3; candidate <= pitch + 3; candidate++) {
+    if (candidate === pitch) continue;
+    const score = support(candidate);
+    if (score > best) { best = score; key = candidate; }
+  }
+  return best >= .65 && best - original > .1 ? key : pitch;
+}

@@ -118,6 +118,30 @@ class BrowserTests(unittest.TestCase):
                          [("ア", 60), ("イ", 60), ("ウ", 62)])
         self.assertAlmostEqual(doc.score.synthesis_plan[1].start_sec, .71)
 
+    def test_recheck_only_split_game_notes_with_separated_voice_and_timing(self):
+        rows = [[0, .8, 60, 1], [.8, 1, 62, 1]]
+        lines = [{"text": "あいう", "kana": "アイウ", "timestamp": [0, 1]}]
+        calls = []
+
+        def estimate(start, end, pitch):
+            calls.append((start, end, pitch))
+            return pitch if start == 0 else pitch + 2
+
+        def make(separated=True, times=(0, .65, .74), lyrics=""):
+            return browser_score(rows, lyrics, lines, separated, "browser-game", times,
+                                 split_pitch=estimate).score.synthesis_plan
+
+        make(False)
+        make(times=None)
+        make(lyrics="あいう")
+        self.assertEqual(calls, [])
+        slots = make()
+        self.assertEqual(len(calls), 2)
+        self.assertAlmostEqual(calls[1][0], .71)
+        self.assertEqual([s.midi_pitch for s in slots], [60, 62, 62])
+        self.assertEqual(["vocal-autocorrelation" in s.pitch_sources for s in slots],
+                         [False, True, False])
+
     def test_ctc_preserves_unequal_syllable_durations_within_a_pitch(self):
         lines = [{"text": "きゃく", "kana": "キャク", "timestamp": [0, 1]}]
         rows = [[0, 1, 63, .9]]

@@ -186,8 +186,17 @@ def _regularize_timing(notes, starts):
                  for n in notes), rate
 
 
+def _check_split_pitch(note, estimate):
+    if "syllable-split" not in note.sources:
+        return note
+    pitch = estimate(note.start_sec, note.end_sec, note.midi_pitch)
+    if pitch == note.midi_pitch:
+        return note
+    return replace(note, midi_pitch=pitch, sources=note.sources + ("vocal-autocorrelation",))
+
+
 def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin",
-                  kana_times=None, asr="base"):
+                  kana_times=None, asr="base", split_pitch=None):
     sources = ("scnet", detector) if separated else (detector,)
     notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
                   for i, (start, end, pitch, confidence) in enumerate(rows))
@@ -249,6 +258,8 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         notes, rate = _regularize_timing(notes, starts)
         if rate is not None:
             pitch_detail["pulses_per_minute"] = rate
+        if separated and split_pitch is not None:
+            notes = tuple(_check_split_pitch(n, split_pitch) for n in notes)
     method = "reazon-kana-ctc" if aligned else "proportional-note-allocation"
     evidence = (Evidence("pitch", detector, "monophonic", 0.8, pitch_detail),
                 Evidence("timing", source, method, 0.5, detail))
@@ -260,7 +271,8 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null", asr="base"):
+def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null",
+           asr="base", split_pitch=None):
     document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json),
-                             separated, detector, json.loads(times_json), asr)
+                             separated, detector, json.loads(times_json), asr, split_pitch)
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}
