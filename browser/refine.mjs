@@ -93,17 +93,41 @@ export function lyricReading(words) {
   return kana === alignmentKana ? {kana} : {kana, alignmentKana};
 }
 
+// A stalled decoder can repeat one line on a fixed clock throughout an
+// instrumental window. Keep refrains if any frame favors a kana over blank.
+function blankLoop(lines, frames) {
+  if (lines.length < 8 || frames.length < 12 * 50 * 93) return false;
+  const [first, end] = lines[0].timestamp ?? [];
+  if (first == null || end == null || end <= first) return false;
+  const step = end - first;
+  for (const [i, line] of lines.entries()) {
+    const [a, b] = line.timestamp ?? [];
+    if (line.text !== lines[0].text || a == null || b == null ||
+        Math.abs(a - first - i * step) > .02 || Math.abs(b - a - step) > .02) return false;
+  }
+  for (let i = 0; i < frames.length; i += 93) {
+    for (let j = 1; j < 93; j++) {
+      if (!(frames[i] > frames[i + j])) return false;
+    }
+  }
+  return true;
+}
+
 export function refine(groups, scores, tokenize, recognize) {
   const ranked = [];
+  const replacements = new Map();
   for (const group of groups) {
     const {start, end, lines} = group;
     const frames = scores.subarray(Math.round(start / 320) * 93, Math.round(end / 320) * 93);
+    if (blankLoop(lines, frames)) {
+      replacements.set(group, []);
+      continue;
+    }
     const words = lines.flatMap(line => tokenize(line.text));
     const times = kanaTimes(frames, reading(words));
     if (times) ranked.push({group, frames, words, times, gap:gap(frames, words, times)});
   }
   ranked.sort((a, b) => b.gap - a.gap);
-  const replacements = new Map();
   for (const {group, frames, words, times} of ranked.slice(0, 3)) {
     const other = tokenize(recognize(group.start, group.end));
     const otherTimes = kanaTimes(frames, reading(other));
