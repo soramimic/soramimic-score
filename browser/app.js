@@ -64,10 +64,14 @@ get('clearCtc').onclick = () => {
 };
 const asr = get('asr');
 asr.onchange = configure;
+const refine = get('refine');
+refine.onchange = configure;
 function configure() {
   get('asrOption').hidden = !auto.checked;
   get('smallHelp').hidden = !auto.checked || asr.value !== 'small';
   get('chibiHelp').hidden = !auto.checked || asr.value !== 'chibi';
+  refine.disabled = !auto.checked || asr.value !== 'small' || !split.checked || !fast.checked || !ctc.files.length;
+  get('refineOption').hidden = refine.disabled;
   get('alignment').hidden = !auto.checked;
   fast.disabled = !split.checked;
   clearResult();
@@ -108,7 +112,7 @@ prepare.onclick = () => {
   }
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, fast:fast.checked, asr:asr.value, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, fast:fast.checked, asr:!refine.disabled && refine.checked ? 'hybrid' : asr.value, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
 // A mono 16 kHz preview of the same separated audio passed to speech recognition.
@@ -193,6 +197,7 @@ function receive({data}) {
   const placeholder = !lyrics.value.trim() && !data.hasReading;
   const detector = {'browser-swiftf0':'SwiftF0', 'browser-game':'GAME'}[data.detector] || 'YIN';
   get('summary').textContent = slots.length + ' 音 · ' + detector +
+    (data.verified ? ' · 歌詞を' + data.verified + '区間再確認' : '') +
     (data.aligned ? ' · カナ時刻推定' : '') + (data.reused ? ' · 分離音を再利用' : '') + (placeholder ? ' · 仮歌詞「ラ」' : '');
   draw();
   if (data.skippedTiming) ready('カナの時刻を推定できなかったため、歌詞の区間で割り当てました。');

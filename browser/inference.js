@@ -1,3 +1,4 @@
+import {refine} from './refine.mjs';
 import {chibiChunks} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
 import {bytesToHex} from '@noble/hashes/utils';
@@ -23,11 +24,15 @@ const threads = !self.crossOriginIsolated ? 1 : parallel && logical >= 12
 env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
-let runStage, deferred, staged, gameFiles;
+let verifier, runStage, deferred, staged, gameFiles;
 let session, recognizer, activeAsr, dictionary, tracker, game;
 const options = {backend:'wasm', threads, wasmPaths:base};
 export async function prepare(split, auto, files = [], asr = 'base', fast = false) {
   staged = split && fast;
+  if (verifier && (!auto || asr !== 'hybrid')) {
+    verifier.recognizer.free();
+    verifier = null;
+  }
   deferred = gameFiles = undefined;
   if (game) {
     releaseGame(game);
@@ -85,7 +90,11 @@ export async function prepare(split, auto, files = [], asr = 'base', fast = fals
       activeAsr = asr;
       return;
     }
-    const small = asr === 'small';
+    if (asr === 'hybrid' && !verifier) {
+      const runtime = await import(new URL('chibi/js/asr-v2.mjs', base).href);
+      verifier = await loadChibi(runtime);
+    }
+    const small = asr === 'small' || asr === 'hybrid';
     const [model, revision] = small
       ? ['Xenova/whisper-small', '2d67713f236afa48a18992566e7647f6ca848e13']
       : ['Xenova/whisper-base', '64da57285918e20ea79ea5c88eed7197933abaa8'];
@@ -123,7 +132,9 @@ async function loadChibi(runtime) {
 
 export async function vocals(channels, split, fast) {
   if (split && fast) {
-    return runStage('separate', {channels, originalRate:!!gameFiles}, channels.map(c => c.buffer));
+    // Release the separator's WASM heap before resampling and starting GAME.
+    const {mono} = await runStage('separate', {channels}, channels.map(c => c.buffer));
+    return {voice:resample(mono, {from:44100,to:16000}), original:gameFiles ? mono : undefined};
   }
   const mono = split ? await separateVocals(channels, session, fast, phase('ボーカル分離中'))
                      : new Float32Array(channels[0].length);
@@ -158,21 +169,46 @@ export async function melody(voice, detectNotes, original) {
   return {notes:detectNotes(resample(voice, {from:16000,to:8000})), source:'browser-yin'};
 }
 
+function tokenize(text) {
+  return dictionary.tokenize(text).map(t => [t.surface_form,
+    (t.pronunciation || t.reading || t.surface_form).replace(/[^ぁ-ゖァ-ヴー]/gu,'')]);
+}
+
 function transcriptLine(chunk, offset = 0) {
   const [from, to] = chunk.timestamp;
   const text = trimLoops(chunk.text.trim(), from == null || to == null ? Infinity : to - from);
-  const kana = dictionary.tokenize(text).map(t => t.pronunciation || t.reading || t.surface_form)
-    .join('').replace(/[^ぁ-ゖァ-ヴー]/gu,'');
+  const kana = tokenize(text).map(t => t[1]).join('');
   const timestamp = chunk.timestamp.map(t => t == null ? null : t + offset);
   return {text, kana, timestamp};
 }
 
-export async function recognize(voice) {
-  if (deferred) {
-    status('歌詞認識モデルを読み込み中…');
-    const {chunks} = await runStage('whisper', {...deferred, voice});
-    return chunks.map(({chunk, offset}) => transcriptLine(chunk, offset)).filter(line => line.text);
+async function whisperGroups(voice) {
+  status('歌詞認識モデルを読み込み中…');
+  const {groups} = await runStage('whisper', {...deferred, voice});
+  return groups.map(({start, end, chunks}) => ({start, end,
+    lines:chunks.map(chunk => transcriptLine(chunk, start / 16000)).filter(line => line.text)}));
+}
+
+export async function verifyLyrics(voice, file) {
+  const groups = await whisperGroups(voice);
+  try {
+    const {scores} = await runStage('align', {file, voice, refine:true});
+    status('歌詞を再確認中…');
+    let verified = 0;
+    const lines = refine(groups, scores, tokenize, (start, end) => {
+      verified++;
+      return chibiChunks(verifier, voice.subarray(start, end), () => {})[0]?.text ?? '';
+    });
+    const times = kanaTimes(scores, lines.map(l => l.kana).join(''));
+    if (times) return {lines, times, verified};
+  } catch (error) {
+    console.warn(error);
   }
+  return {lines:groups.flatMap(g => g.lines), times:null, verified:0};
+}
+
+export async function recognize(voice) {
+  if (deferred) return (await whisperGroups(voice)).flatMap(g => g.lines);
   const progress = phase('歌詞を認識中');
   if (activeAsr === 'chibi') {
     return chibiChunks(recognizer, voice, progress).map(chunk => transcriptLine(chunk));

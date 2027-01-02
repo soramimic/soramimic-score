@@ -55,6 +55,9 @@ async function boot() {
         cache.original = undefined;
         melody = cache.melody;
         if (auto && !lyrics.trim()) {
+          if (asr === 'hybrid' && !cache.lines) {
+            Object.assign(cache, await inference.verifyLyrics(cache.voice, ctc));
+          }
           cache.lines ??= await inference.recognize(cache.voice);
           postMessage({transcript:cache.lines});
           lines = cache.lines.filter(line => line.kana);
@@ -71,11 +74,13 @@ async function boot() {
       }
       postMessage({progress:'楽譜を作成中…'});
       const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
-                            split, melody.source, JSON.stringify(times), asr);
+                            split, melody.source, JSON.stringify(times),
+                            asr === 'hybrid' && !cache?.verified ? 'small' : asr);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
         postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split,
-                     aligned:!!times, skippedTiming:!!ctc && lines.length > 0 && !times});
+                     verified:times && cache.verified, aligned:!!times,
+                     skippedTiming:!!ctc && lines.length > 0 && !times});
       } finally {
         result.destroy();
       }

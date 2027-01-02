@@ -185,3 +185,39 @@ const chunks = chibiChunks({
 assert.deepEqual(windows, [30 * rate, rate]);
 assert.deepEqual(chunks, [{text:'あ', timestamp:[0, 30]}, {text:'あ', timestamp:[60, 61]}]);
 assert.deepEqual(progress.at(-1), [3, 3]);
+
+// Recheck only the three least supported windows and retain their original
+// positions even when recognition runs in a different order.
+import {refine} from '../browser/refine.mjs';
+{
+  const scores = new Float32Array(93 * 4).fill(-20);
+  const groups = [0, 1, 2, 3].map(i => {
+    scores[i * 93] = 0;
+    scores[i * 93 + (i ? 4 : 2)] = i + 8;
+    return {start:i * 320, end:(i + 1) * 320, lines:[{text:'あ', kana:'あ'}]};
+  });
+  const calls = [];
+  const words = s => [...s].map(c => [c, c]);
+  const lines = refine(groups, scores, words, start => {
+    calls.push(start);
+    return start === 640 ? '' : 'い';
+  });
+  assert.deepEqual(calls, [960, 640, 320]);
+  assert.deepEqual(lines.map(l => l.kana), ['あ', 'い', 'あ', 'い']);
+  assert.deepEqual(lines[1].timestamp, [.02, .04]);
+  assert.equal(lines[0], groups[0].lines[0]);
+  assert.equal(lines[2], groups[2].lines[0]);
+}
+
+// Strong matches on both sides of shared words can come from opposite
+// models. Do not replace the entire phrase when only one part is better.
+{
+  const scores = new Float32Array(93 * 3).fill(-20);
+  for (const [i, id] of [2, 4, 6].entries()) {
+    scores[i * 93] = 0;
+    scores[i * 93 + id] = 10;
+  }
+  const tokenize = s => [...s].map(c => [c, c]);
+  const groups = [{start:0, end:960, lines:[{text:'あいえ', kana:'あいえ'}]}];
+  assert.equal(refine(groups, scores, tokenize, () => 'おいう')[0].text, 'あいう');
+}

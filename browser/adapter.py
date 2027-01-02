@@ -164,6 +164,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         readings = [katakana(line) for line in lines]
     elif recognized:
         source = {"base": "whisper-base-kuromoji", "small": "whisper-small-kuromoji",
+                  "hybrid": "whisper-small-chibi-asr-v2-kuromoji",
                   "chibi": "chibi-asr-v2-kuromoji"}[asr]
         lines = [item["text"] for item in recognized]
         readings = [item["kana"] for item in recognized]

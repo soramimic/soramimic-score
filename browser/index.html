@@ -49,7 +49,8 @@ input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px
 <option value="small">Whisper Small（試験版）</option>
 </select></label>
 <p id="chibiHelp" hidden>初回に約29 MBのモデルを取得します。30秒ごとに歌詞を認識するため、区切りで言葉が途切れる場合があります。</p>
-<p id="smallHelp" hidden>初回に約250 MBのモデルを取得します。標準の Whisper Base より時間とメモリを使います。歌声分離の高速モードでは歌声が小さくなる位置を優先し、最長28秒の区間ごとに認識するため、区切りで言葉が途切れる場合があります。</p>
+<p id="smallHelp" hidden>初回に約250 MBのモデルを取得します。標準の Whisper Base より時間とメモリを使います。歌声分離の高速モードでは歌声が小さくなる位置を優先し、最長28秒の区間ごとに認識します。高速モードでカナの時刻推定モデルを選ぶと、歌詞の再確認を追加できます。</p>
+<label id="refineOption" hidden><input type="checkbox" id="refine">chibi-asr v2 で最大3区間の歌詞を再確認する（試験版・初回約29 MB追加）</label>
 <p>準備中に必要なモデルを Hugging Face と GitHub から取得します。標準の音高推定には SwiftF0 を使い、利用できない場合は YIN に切り替えます。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
 <details>
 <summary>音符検出に手元の GAME モデルを使う（試験版）</summary>
