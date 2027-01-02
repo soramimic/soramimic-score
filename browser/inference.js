@@ -1,4 +1,4 @@
-import {refine} from './refine.mjs';
+import {lyricReading, lyricWord, refine} from './refine.mjs';
 import {chibiChunks} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
 import {bytesToHex} from '@noble/hashes/utils';
@@ -170,16 +170,14 @@ export async function melody(voice, detectNotes, original) {
 }
 
 function tokenize(text) {
-  return dictionary.tokenize(text).map(t => [t.surface_form,
-    (t.pronunciation || t.reading || t.surface_form).replace(/[^ぁ-ゖァ-ヴー]/gu,'')]);
+  return dictionary.tokenize(text).map(lyricWord);
 }
 
 function transcriptLine(chunk, offset = 0) {
   const [from, to] = chunk.timestamp;
   const text = trimLoops(chunk.text.trim(), from == null || to == null ? Infinity : to - from);
-  const kana = tokenize(text).map(t => t[1]).join('');
   const timestamp = chunk.timestamp.map(t => t == null ? null : t + offset);
-  return {text, kana, timestamp};
+  return {text, ...lyricReading(tokenize(text)), timestamp};
 }
 
 async function whisperGroups(voice) {
@@ -199,7 +197,7 @@ export async function verifyLyrics(voice, file) {
       verified++;
       return chibiChunks(verifier, voice.subarray(start, end), () => {})[0]?.text ?? '';
     });
-    const times = kanaTimes(scores, lines.map(l => l.kana).join(''));
+    const times = kanaTimes(scores, lines.map(l => l.alignmentKana ?? l.kana).join(''));
     if (times) return {lines, times, verified};
   } catch (error) {
     console.warn(error);

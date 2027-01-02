@@ -63,7 +63,7 @@ async function boot() {
           lines = cache.lines.filter(line => line.kana);
           if (ctc && lines.length) {
             if (cache.times === undefined) {
-              cache.times = await inference.align(ctc, cache.voice, lines.map(l => l.kana).join(''));
+              cache.times = await inference.align(ctc, cache.voice, lines.map(l => l.alignmentKana ?? l.kana).join(''));
             }
             times = cache.times;
           }

@@ -4,7 +4,8 @@ import {kanaTimes} from './kana.mjs';
 // competing "no character" event. Limit the impact of single outliers.
 function timedWords(scores, words, times) {
   let j = 0;
-  return words.map(([text, kana]) => {
+  return words.map(word => {
+    const [text, kana] = word;
     const start = times[j];
     let score = 0, support = 0;
     for (const c of kana) {
@@ -15,7 +16,7 @@ function timedWords(scores, words, times) {
       score += Math.max(-8, value);
       support += Math.max(0, value);
     }
-    return {text, kana, start, score, support};
+    return {word, text, kana, start, score, support};
   });
 }
 
@@ -55,7 +56,7 @@ function reconcile(scores, words, times, other, otherTimes) {
     else j++;
   }
   append(n, m);
-  return out.map(w => [w.text, w.kana]);
+  return out.map(w => w.word);
 }
 
 // Rank windows by how much likely speech is unexplained by the aligned
@@ -77,6 +78,21 @@ function reading(words) {
   return words.map(w => w[1]).join('');
 }
 
+// Keep dictionary labels for acoustic alignment. The sung particle has
+// the same length, so each CTC timestamp still addresses one character.
+export function lyricWord(token) {
+  const {surface_form:text, pronunciation, reading, pos} = token;
+  const kana = (pronunciation || reading || text).replace(/[^ぁ-ゖァ-ヴー]/gu, '');
+  return text === 'を' && pos === '助詞' && kana === 'ヲ'
+    ? [text, kana, 'オ'] : [text, kana];
+}
+
+export function lyricReading(words) {
+  const alignmentKana = reading(words);
+  const kana = words.map(([, label, sung = label]) => sung).join('');
+  return kana === alignmentKana ? {kana} : {kana, alignmentKana};
+}
+
 export function refine(groups, scores, tokenize, recognize) {
   const ranked = [];
   for (const group of groups) {
@@ -95,7 +111,7 @@ export function refine(groups, scores, tokenize, recognize) {
     const kana = reading(merged);
     const text = merged.map(w => w[0]).join('');
     if (!kana || text === group.lines.map(l => l.text).join('')) continue;
-    replacements.set(group, [{text, kana, timestamp:[group.start / 16000, group.end / 16000]}]);
+    replacements.set(group, [{text, ...lyricReading(merged), timestamp:[group.start / 16000, group.end / 16000]}]);
   }
   return groups.flatMap(group => replacements.get(group) ?? group.lines);
 }
