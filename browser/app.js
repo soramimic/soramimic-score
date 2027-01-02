@@ -26,6 +26,7 @@ function clearResult() {
   canvas.hidden = true;
   get('summary').textContent = '';
 }
+const fast = get('fast');
 const split = get('split'), auto = get('auto'), prepare = get('prepare');
 const settings = get('settings'), controls = get('controls');
 function ready(message) {
@@ -35,6 +36,7 @@ function ready(message) {
 }
 file.onchange = lyrics.oninput = () => { clearResult(); ready(''); };
 function configure() {
+  fast.disabled = !split.checked;
   clearResult();
   controls.disabled = true;
   settings.disabled = false;
@@ -152,7 +154,7 @@ run.onclick = async () => {
       for (let i = 0; i < output.length; i++) output[i] += channel[i] / scale;
     }
     statusLine.textContent = '端末のCPUで解析中…';
-    worker.postMessage({channels, split:split.checked, auto:recognize, lyrics:lyrics.value},
+    worker.postMessage({channels, split:split.checked, fast:fast.checked, auto:recognize, lyrics:lyrics.value},
                        channels.map(c => c.buffer));
   } catch {
     ready('音源を読み込めません。WAVなど再生可能なファイルを選んでください。');

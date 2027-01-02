@@ -71,3 +71,20 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([n[2] for n in notes], [57, 69])
         self.assertAlmostEqual(notes[0][1], 0.5, delta=0.03)
         self.assertAlmostEqual(notes[1][0], 1, delta=0.03)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_vibrato_and_sustained_semitone_change(self):
+        script = Path(__file__).resolve().parents[1] / "browser" / "pitch.js"
+        notes = json.loads(subprocess.check_output(["node", "-e", script.read_text() + """
+            const samples = new Float32Array(16000);
+            let phase = 0;
+            for (let i = 0; i < samples.length; i++) {
+                const offset = (i >= 8000 ? 1 : 0) + 0.7 * Math.sin(2 * Math.PI * 6 * i / 8000);
+                phase += 2 * Math.PI * 220 * 2 ** (offset / 12) / 8000;
+                samples[i] = Math.sin(phase);
+            }
+            console.log(JSON.stringify(detectNotes(samples)));
+        """]))
+        self.assertEqual([n[2] for n in notes], [57, 58])
+        self.assertAlmostEqual(notes[0][1], 1, delta=0.04)
+        self.assertEqual(notes[0][1], notes[1][0])

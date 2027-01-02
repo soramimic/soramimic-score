@@ -20,7 +20,7 @@ function detectNotes(samples) {
       total += sum;
       difference[lag] = total ? sum * lag / total : 1;
       const k = lag - 1;
-      if (k < 7 || difference[k] > 0.18 || difference[k] > difference[k + 1]) continue;
+      if (k < 7 || difference[k] > 0.25 || difference[k] > difference[k + 1]) continue;
       const left = difference[k - 1] - difference[k];
       const right = difference[k + 1] - difference[k];
       const period = k + 0.5 * (left - right) / (left + right || 1);
@@ -32,23 +32,59 @@ function detectNotes(samples) {
   for (let start = 0; start + windowSize + maxLag <= samples.length; start += hop) {
     frames.push(estimate(start));
   }
-  const notes = [];
-  let run = [], first = 0;
-  function flush() {
-    if (run.length >= 6) {
-      const pitch = Math.round(run.reduce((s, f) => s + f.pitch, 0) / run.length);
-      const quality = run.reduce((s, f) => s + f.quality, 0) / run.length;
-      notes.push([first ? (first + 1) / 100 : 0,
-                  Math.min(samples.length / 8000, (first + run.length + 1) / 100), pitch, quality]);
+  // Fill short tracking dropouts only when both sides agree on pitch.
+  for (let i = 1; i < frames.length; i++) {
+    if (frames[i] || !frames[i - 1]) continue;
+    let j = i + 1;
+    while (j < frames.length && !frames[j]) j++;
+    const before = frames[i - 1], after = frames[j];
+    if (j - i <= 2 && after && Math.abs(before.pitch - after.pitch) < 0.6) {
+      frames.fill({pitch:(before.pitch + after.pitch) / 2,
+                   quality:Math.min(before.quality, after.quality)}, i, j);
     }
-    run = [];
+    i = j;
   }
-  for (const [i, frame] of frames.entries()) {
-    if (!frame || (run.length && Math.abs(frame.pitch - run[0].pitch) > 0.8)) flush();
-    if (!frame) continue;
-    if (!run.length) first = i;
-    run.push(frame);
+
+  const notes = [];
+  for (let start = 0; start < frames.length;) {
+    if (!frames[start]) { start++; continue; }
+    let end = start + 1;
+    while (end < frames.length && frames[end]) end++;
+    if (end - start >= 6) {
+      const path = smoothPitches(frames, start, end);
+      for (let i = start; i < end;) {
+        let j = i, quality = 0;
+        while (j < end && path[j - start] === path[i - start]) quality += frames[j++].quality;
+        if (j - i >= 6) {
+          notes.push([i ? (i + 1) / 100 : 0, (j + 1) / 100, path[i - start], quality / (j - i)]);
+        }
+        i = j;
+      }
+    }
+    start = end;
   }
-  flush();
   return notes;
+}
+
+// Minimize squared semitone error plus a cost per note change. A brief
+// excursion during vibrato should cost less than leaving and returning.
+function smoothPitches(frames, start, end) {
+  const low = 35, count = 52, change = 5;
+  const costs = new Float64Array(count);
+  const previous = new Uint8Array((end - start) * count);
+  let best = 0;
+  for (let i = start; i < end; i++) {
+    const from = best, switchCost = costs[from] + change;
+    for (let p = 0; p < count; p++) {
+      previous[(i - start) * count + p] = costs[p] <= switchCost ? p : from;
+      costs[p] = Math.min(costs[p], switchCost) + (frames[i].pitch - low - p) ** 2;
+      if (!p || costs[p] < costs[best]) best = p;
+    }
+  }
+  const path = new Uint8Array(end - start);
+  for (let i = path.length - 1; i >= 0; i--) {
+    path[i] = low + best;
+    best = previous[i * count + best];
+  }
+  return path;
 }

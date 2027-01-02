@@ -5,7 +5,8 @@ import {env, pipeline} from './node_modules/@huggingface/transformers/dist/trans
 const base = new URL('./', self.location.href).href;
 env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = base;
-env.backends.onnx.wasm.numThreads = 1;
+const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
 let session, recognizer, dictionary;
@@ -14,7 +15,7 @@ export async function prepare(split, auto) {
     status('ボーカル分離モデルを読み込み中…');
     const {repo, file} = models.scnet;
     const bytes = await fetchModel('https://huggingface.co/' + repo + '/resolve/' + REVISIONS.scnet + '/' + file);
-    session = await load(bytes, {backend:'wasm', threads:1, wasmPaths:base,
+    session = await load(bytes, {backend:'wasm', threads, wasmPaths:base,
       sessionOptions:{enableCpuMemArena:false, enableMemPattern:false}});
   }
   if (auto && !recognizer) {
@@ -29,10 +30,12 @@ export async function prepare(split, auto) {
   }
 }
 
-export async function analyze(channels, split, auto) {
+export async function analyze(channels, split, auto, fast = false) {
   if (split) {
     const {stems} = await separate(channels, {
-      sampleRate:44100, model:'scnet', targets:['vocals'], step:0.5,
+      sampleRate:44100, model:'scnet', targets:['vocals'],
+      // Keep at least the 10% crossfade at each segment boundary.
+      step:fast ? 0.85 : 0.5,
       session:() => ({...session, free:undefined}),
       progress:({chunk,totalChunks}) => status('ボーカル分離中 ' + chunk + ' / ' + totalChunks),
     });

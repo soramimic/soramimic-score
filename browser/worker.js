@@ -23,7 +23,7 @@ async function boot() {
     }
     try {
       const {samples, lines} = split || auto
-        ? await inference.analyze(channels, split, auto)
+        ? await inference.analyze(channels, split, auto, data.fast)
         : {samples:channels[0], lines:[]};
       postMessage({progress:'楽譜を作成中…'});
       const notes = detectNotes(samples);
