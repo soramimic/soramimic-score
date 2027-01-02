@@ -117,7 +117,7 @@ audio.fill(0.3, 0, 2 * 256);
 assert.deepEqual(notes(), []);
 
 // Local ONNX selection is atomic, including cleanup after a partial failure.
-const {openGame, gameNotes} = await import('../browser/game.mjs');
+const {openGame, gameNotes, roundPitches} = await import('../browser/game.mjs');
 const models = ['encoder','segmenter','bd2dur','estimator'].map(name =>
   ({name:name + '.onnx', arrayBuffer:async () => name}));
 let released = 0;
@@ -127,6 +127,19 @@ await assert.rejects(openGame(models, async name => {
   return {free() { released++; }};
 }), /bad graph/);
 assert.equal(released, 2);
+
+// Only a borderline pitch can follow a strong pitch class in another
+// octave. Preserve timing, presence, range and ordinary short-clip rounding.
+{
+  const rows = pitches => pitches.map((p, i) => [i, i + .5, p, 1]);
+  const stable = Array(30).fill(72);
+  const uncertain = [60.55, 59.45, 60.95, 58.49];
+  assert.deepEqual(roundPitches(rows([...stable, ...uncertain])),
+                   rows([...stable, 60, 60, 61, 58]));
+  assert.deepEqual(roundPitches(rows([72, 60.55])), rows([72, 61]));
+  const extremes = [...Array(32).fill(11), ...Array(32).fill(8), -.49, 127.49];
+  assert.deepEqual(roundPitches(rows(extremes)).slice(-2).map(n => n[2] + 0), [0, 127]);
+}
 
 let windowIndex = 0;
 const fake = {
