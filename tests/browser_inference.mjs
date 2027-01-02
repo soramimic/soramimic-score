@@ -117,7 +117,7 @@ audio.fill(0.3, 0, 2 * 256);
 assert.deepEqual(notes(), []);
 
 // Local ONNX selection is atomic, including cleanup after a partial failure.
-const {openGame, gameNotes, roundPitches, splitPitch} = await import('../browser/game.mjs');
+const {openGame, gameNotes, roundPitches, splitPitch, phrasePitches} = await import('../browser/game.mjs');
 const models = ['encoder','segmenter','bd2dur','estimator'].map(name =>
   ({name:name + '.onnx', arrayBuffer:async () => name}));
 let released = 0;
@@ -307,4 +307,19 @@ import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
   assert.equal(splitPitch(voice, .25, .5, 69), 71);
   assert.equal(splitPitch(voice, .3, .35, 69), 69);
   assert.equal(splitPitch(new Float32Array(8000), .25, .5, 69), 69);
+}
+
+// A matching context is not enough to overwrite a deliberate variation.
+{
+  const rows = Array.from({length:80}, (_, i) =>
+    [i * .25, (i + 1) * .25, i === 20 ? 67 : 69]);
+  const keys = rows.map(x => x[2]);
+  const voice = new Float32Array(20 * 16000);
+  assert.deepEqual(phrasePitches(voice, rows, 240), keys);
+  for (let i = 80000; i < 84000; i++) voice[i] = Math.sin(2 * Math.PI * 440 * i / 16000);
+  assert.deepEqual(phrasePitches(voice, rows, 240), Array(80).fill(69));
+  assert.deepEqual(rows.map(x => x[2]), keys);
+  assert.deepEqual(phrasePitches(voice, rows, null), keys);
+  const other = rows.map(([s, e, k], i) => [s, e, i >= 40 ? 76 : k]);
+  assert.deepEqual(phrasePitches(voice, other, 240), other.map(x => x[2]));
 }

@@ -102,29 +102,31 @@ export async function gameNotes(model, samples, progress) {
   return roundPitches(notes);
 }
 
+function periodicity(voice, start, end, key) {
+  const lag = Math.round(16000 / (440 * 2 ** ((key - 69) / 12)));
+  const scores = [];
+  for (let i = 0; i < 5; i++) {
+    // Skip the start of a consonant. Use 36 ms of audio centered on
+    // each probe and compare samples one candidate period apart.
+    const center = Math.round(16000 * (start + .03 + i / 4 * (end - start - .048)));
+    const first = center - Math.floor(lag / 2) - 288;
+    const stop = Math.min(first + 576, voice.length - lag);
+    let cross = 0, power = 0;
+    for (let j = Math.max(0, first); j < stop; j++) {
+      const a = voice[j], b = voice[j + lag];
+      cross += a * b;
+      power += a * a + b * b;
+    }
+    scores.push(2 * cross / (power + 1e-8));
+  }
+  return scores.sort((a, b) => a - b)[2];
+}
+
 // A single GAME sustain may cover several sung syllables. Compare nearby
 // periods on the separated 16 kHz voice after the syllable boundaries settle.
 export function splitPitch(voice, start, end, pitch) {
   if (end - start < .07 || pitch < 36 || pitch > 96) return pitch;
-  const support = key => {
-    const lag = Math.round(16000 / (440 * 2 ** ((key - 69) / 12)));
-    const scores = [];
-    for (let i = 0; i < 5; i++) {
-      // Skip the start of a consonant. Use 36 ms of audio centered on
-      // each probe and compare samples one candidate period apart.
-      const center = Math.round(16000 * (start + .03 + i / 4 * (end - start - .048)));
-      const first = center - Math.floor(lag / 2) - 288;
-      const stop = Math.min(first + 576, voice.length - lag);
-      let cross = 0, power = 0;
-      for (let j = Math.max(0, first); j < stop; j++) {
-        const a = voice[j], b = voice[j + lag];
-        cross += a * b;
-        power += a * a + b * b;
-      }
-      scores.push(2 * cross / (power + 1e-8));
-    }
-    return scores.sort((a, b) => a - b)[2];
-  };
+  const support = key => periodicity(voice, start, end, key);
   const original = support(pitch);
   if (original >= .9) return pitch;
   let best = original, key = pitch;
@@ -134,4 +136,65 @@ export function splitPitch(voice, start, end, pitch) {
     if (score > best) { best = score; key = candidate; }
   }
   return best >= .65 && best - original > .1 ? key : pitch;
+}
+
+// Find repeated passages by counting matching pitches at pulse offsets.
+// Keep only the strongest offsets so comparison memory stays linear.
+function repeatOffsets(notes, pulse) {
+  const bins = new Map();
+  for (let i = 0; i < notes.length; i++) {
+    const [start, , key] = notes[i];
+    for (let j = 0; j < i; j++) {
+      const dt = start - notes[j][0];
+      if (dt <= 6) break;
+      if (notes[j][2] !== key) continue;
+      const shift = Math.round(dt / pulse);
+      if (Math.abs(dt / pulse - shift) < .22) bins.set(shift, (bins.get(shift) || 0) + 1);
+    }
+  }
+  return [...bins].sort((a, b) => b[1] - a[1]).slice(0, 50).flatMap(([n]) => [-n * pulse, n * pulse]);
+}
+
+export function phrasePitches(voice, notes, rate) {
+  const n = notes.length;
+  const result = notes.map(note => note[2]);
+  if (n < 48 || n > 4096 || !(rate > 0)) return result;
+  const matches = new Int32Array(n), sums = new Float64Array(n + 1);
+  const best = new Float64Array(n), measured = new Map();
+  function support(i, key) {
+    const id = i * 128 + key;
+    if (!measured.has(id)) measured.set(id, periodicity(voice, notes[i][0], notes[i][1], key));
+    return measured.get(id);
+  }
+  for (const shift of repeatOffsets(notes, 60 / rate)) {
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const t = notes[i][0] + shift;
+      while (j + 1 < n && notes[j][0] + notes[j + 1][0] < 2 * t) j++;
+      const close = Math.abs(notes[j][0] - t) < .075;
+      matches[i] = close ? j : -1;
+      sums[i + 1] = sums[i] + (close ? Number(notes[i][2] === notes[j][2]) : -.25);
+    }
+    for (let i = 0; i < n; i++) {
+      if (matches[i] < 0) continue;
+      const [start, end, key] = notes[i], candidate = notes[matches[i]][2];
+      if (end - start < .07 || key < 36 || key > 96 ||
+          candidate === key || Math.abs(candidate - key) > 3) continue;
+      // Exclude this note from the vote and reward matches on both sides.
+      let similarity = 0;
+      for (const width of [5, 10, 20]) {
+        const left = sums[i] - sums[Math.max(0, i - width)];
+        const right = sums[Math.min(n, i + width + 1)] - sums[i + 1];
+        similarity += (left + right + Math.min(left, right)) / (9 * width);
+      }
+      if (similarity < .45) continue;
+      const gain = support(i, candidate) - support(i, key);
+      const score = similarity + gain;
+      if (gain > .05 && score > best[i]) {
+        best[i] = score;
+        result[i] = candidate;
+      }
+    }
+  }
+  return result;
 }

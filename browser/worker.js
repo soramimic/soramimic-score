@@ -73,11 +73,13 @@ async function boot() {
         melody = {source:'browser-yin', notes:detectNotes(channels[0])};
       }
       postMessage({progress:'楽譜を作成中…'});
+      const checkPitch = split && times && melody.source === 'browser-game';
       const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
                             split, melody.source, JSON.stringify(times),
                             asr === 'hybrid' && !cache?.verified ? 'small' : asr,
-                            split && times && melody.source === 'browser-game'
-                              ? inference.splitPitch.bind(null, cache.voice) : undefined);
+                            checkPitch ? inference.splitPitch.bind(null, cache.voice) : undefined,
+                            checkPitch ? (rows, rate) =>
+                              inference.phrasePitches(cache.voice, rows.toJs(), rate) : undefined);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
         postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split,
