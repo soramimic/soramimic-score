@@ -103,6 +103,23 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([s.kana for s in manual.score.synthesis_plan], ["キャ", "ー", "ク", "ー"])
         self.assertNotIn("kana_start_sec", manual.observations.evidence[-1].detail)
 
+    def test_written_vowel_needs_a_separate_timed_note(self):
+        rows = [[0, .3, 61, 1], [.3, .6, 62, 1], [.6, 1, 64, 1]]
+        lines = [{"text": "あ", "kana": "ア"},
+                 {"text": "今日", "kana": "キョー", "writtenKana": "キョウ"}]
+
+        def plan(time, lyrics="", notes=rows):
+            doc = browser_score(notes, lyrics, lines, detector="browser-game",
+                                kana_times=[0, .24, .3, time])
+            return doc.score.synthesis_plan
+
+        slots = plan(.54)
+        self.assertEqual([(s.kana, s.start_sec, s.end_sec, s.midi_pitch) for s in slots],
+                         [("ア", 0, .3, 61), ("キョ", .3, .6, 62), ("ウ", .6, 1, 64)])
+        self.assertEqual([s.kana for s in plan(.31)], ["ア", "キョー", "ー"])
+        self.assertEqual([s.kana for s in plan(.54, notes=rows[:2])], ["ア", "キョー"])
+        self.assertEqual([s.kana for s in plan(.54, "あきょー")], ["ア", "ー", "キョー"])
+
     def test_game_assigns_early_syllable_to_next_attack_across_rest(self):
         rows = [[0, .3, 60, 1], [.6, 1, 62, 1]]
         lines = [{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}]
