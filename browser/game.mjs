@@ -61,7 +61,9 @@ export async function gameNotes(model, samples, progress) {
       if (!Number.isFinite(end) || end < time) throw new Error('Invalid GAME duration');
       if (presence.data[i] && end > time && mid >= start / rate && mid < (start + step) / rate) {
         if (!(pitch >= 0 && pitch <= 127)) throw new Error('Invalid GAME pitch');
-        while (notes.length && notes.at(-1)[0] >= time) notes.pop();
+        // Adjacent windows sum float32 durations from different origins.
+        // Treat onsets less than one input sample apart as the same attack.
+        while (notes.length && time - notes.at(-1)[0] < 1 / rate) notes.pop();
         if (notes.length) notes.at(-1)[1] = Math.min(time, notes.at(-1)[1]);
         // GAME supplies a presence flag but no calibrated probability.
         notes.push([time, end, pitch, 1]);
