@@ -13,6 +13,7 @@
 | 音声による読み選択 | KanaWhisper | [MITのモデル表記](https://huggingface.co/sbintuitions/kana-whisper)、[基盤Whisper](https://github.com/openai/whisper/blob/main/LICENSE) |
 | 発音時刻 | ReazonSpeech japanese-wav2vec2-base-rs35kh | [Apache-2.0](https://huggingface.co/reazon-research/japanese-wav2vec2-base-rs35kh) |
 | 歌詞欠損の発音補完（任意） | RomajiASR | [Apache-2.0](https://github.com/Xiantaidu/RomajiASR/blob/main/LICENSE)、[配布元](https://github.com/Xiantaidu/RomajiASR) |
+| ブラウザ版の音高推定 | SwiftF0 0.3.0 | [MIT](browser/SwiftF0-LICENSE)、[配布元](https://github.com/lars76/swift-f0/tree/9495fd31a532c28aa799fb24b93df77dd8bd7d31) |
 | 音高推定 | SheetSage2 | [CC BY-NC 4.0のモデル表記](https://huggingface.co/m-a-p/SheetSage2)、[LICENSE](https://huggingface.co/m-a-p/SheetSage2/blob/main/LICENSE) |
 | SheetSage2の基盤 | MERT-v2-FullSong | [CC BY-NC 4.0](https://huggingface.co/m-a-p/MERT-v2-FullSong) |
 

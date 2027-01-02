@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {speechRanges, trimLoops} from '../browser/speech.mjs';
+import {segment, track} from '../browser/swift.mjs';
+
+const rate = 16000;
+const voice = new Float32Array(50 * rate);
+assert.deepEqual(speechRanges(voice), []);
+voice[rate] = 0.1;
+voice[45 * rate] = 0.1;
+const ranges = speechRanges(voice);
+assert.equal(ranges.length, 2);
+assert.equal(ranges[1][0] - ranges[0][1], 20 * rate);
+assert.ok(ranges[0][1] >= 5 * rate && ranges[1][0] <= 41 * rate);
+voice.fill(0.01);
+assert.deepEqual(speechRanges(voice), [[0, voice.length]]);
+
+// Return a frame identifier so a duplicated or missing overlap is visible.
+const samples = Float32Array.from({length: 3012 * 256 + 100}, (_, i) => Math.floor(i / 256));
+const frames = await track({
+  async run({audio}) {
+    const n = Math.floor(audio.data.length / 256);
+    const data = Float32Array.from({length:n}, (_, i) => audio.data[i * 256]);
+    return {pitch:{data}, confidence:{data:new Float32Array(n).fill(1)}};
+  },
+}, samples);
+assert.equal(frames.hz.length, 3012);
+assert.ok(frames.hz.every((hz, i) => hz === i));
+await assert.rejects(track({
+  async run() { return {pitch:{data:[]}, confidence:{data:[]}}; },
+}, samples), /Invalid SwiftF0/);
+
+const audio = new Float32Array(100 * 256).fill(0.3);
+const hz = new Float32Array(100).fill(220);
+const confidence = new Float32Array(100).fill(0.9);
+const notes = () => segment(audio, {hz, confidence});
+assert.equal(notes().length, 1);
+audio.fill(0, 40 * 256, 60 * 256);
+const attacks = notes();
+assert.deepEqual(attacks.map(note => note[2]), [57, 57]);
+assert.ok(attacks[0][1] < attacks[1][0]);
+assert.ok(attacks.every(([start, end, , q]) => start < end && q > 0 && q <= 1));
+audio.fill(0);
+assert.deepEqual(notes(), []);
+
+// Exercise the worker message protocol without loading any model or audio.
+const {readFileSync} = await import('node:fs');
+const {runInNewContext} = await import('node:vm');
+const worker = readFileSync(new URL('../browser/worker.js', import.meta.url), 'utf8');
+const calls = {vocals:0, recognize:0, melody:0};
+const messages = [];
+const pipeline = {
+  prepare() {},
+  vocals() { calls.vocals++; return new Float32Array(2); },
+  recognize() { calls.recognize++; return [{text:'test', kana:'テスト'}]; },
+  melody() { calls.melody++; return {notes:[], source:'browser-swiftf0'}; },
+};
+const scope = {
+  self:{}, importScripts() {}, detectNotes() {}, pipeline, console,
+  postMessage(message) { messages.push(message); },
+  fetch() { return {arrayBuffer() {}}; },
+  loadPyodide() {
+    return {
+      unpackArchive() {},
+      runPython:() => () => ({toJs:() => ({}), destroy() {}}),
+    };
+  },
+};
+await runInNewContext(worker.replace("import('./inference.js')", 'pipeline'), scope);
+const send = data => scope.self.onmessage({data:{fileId:1, split:true, fast:false, auto:true, lyrics:'', ...data}});
+await send({prepare:true});
+await send({lyrics:'あ'});
+assert.deepEqual(calls, {vocals:1, recognize:0, melody:1});
+await send({});
+await send({lyrics:'い'});
+assert.equal(messages.at(-1).hasReading, false);
+await send({});
+assert.equal(messages.at(-1).hasReading, true);
+assert.equal(messages.at(-1).reused, true);
+assert.deepEqual(calls, {vocals:1, recognize:1, melody:1});
+await send({fast:true});
+assert.equal(messages.at(-1).reused, false);
+await send({fileId:2, fast:true});
+await send({reset:true});
+await send({fileId:2, fast:true});
+assert.deepEqual(calls, {vocals:4, recognize:4, melody:4});
+
+assert.equal(trimLoops('あ'.repeat(79)), 'あ'.repeat(79));
+assert.equal(trimLoops('あいうえおかきく'.repeat(11)), 'あいうえおかきく'.repeat(11));
+assert.equal(trimLoops('前' + 'あいう'.repeat(100) + '後'), '前' + 'あいう'.repeat(4) + '後');

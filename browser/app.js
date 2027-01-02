@@ -34,7 +34,14 @@ function ready(message) {
   run.disabled = !file.files.length;
   statusLine.textContent = message;
 }
-file.onchange = lyrics.oninput = () => { clearResult(); ready(''); };
+let fileId = 0;
+file.onchange = () => {
+  fileId++;
+  worker.postMessage({reset:true});
+  clearResult();
+  ready('');
+};
+lyrics.oninput = () => { clearResult(); ready(''); };
 function configure() {
   fast.disabled = !split.checked;
   clearResult();
@@ -44,6 +51,10 @@ function configure() {
   statusLine.textContent = '設定を選び、解析の準備をしてください。';
 }
 split.onchange = auto.onchange = configure;
+fast.onchange = () => {
+  clearResult();
+  if (prepare.hidden) ready('分離設定を変更しました。');
+};
 const worker = new Worker('worker.js');
 worker.onerror = () => { statusLine.textContent = '起動に失敗しました。ページを再読み込みしてください。'; };
 prepare.onclick = () => {
@@ -128,7 +139,9 @@ worker.onmessage = ({data}) => {
   }
   canvas.hidden = false;
   const placeholder = !lyrics.value.trim() && !data.hasReading;
-  get('summary').textContent = slots.length + ' 音' + (placeholder ? ' · 仮歌詞「ラ」' : '');
+  const detector = data.detector === 'browser-swiftf0' ? 'SwiftF0' : 'YIN';
+  get('summary').textContent = slots.length + ' 音 · ' + detector +
+    (data.reused ? ' · 分離音を再利用' : '') + (placeholder ? ' · 仮歌詞「ラ」' : '');
   draw();
   ready(placeholder && auto.checked ? '読みを取得できなかったため仮歌詞を使いました。' : '解析が完了しました');
   result.scrollIntoView({block:'nearest'});
@@ -140,8 +153,7 @@ run.onclick = async () => {
   controls.disabled = settings.disabled = true;
   statusLine.textContent = '音源を読み込み中…';
   try {
-    const recognize = auto.checked && !lyrics.value.trim();
-    const rate = split.checked || recognize ? 44100 : 8000;
+    const rate = split.checked || auto.checked ? 44100 : 8000;
     const decoder = new OfflineAudioContext(1, 1, rate);
     const buffer = await decoder.decodeAudioData(await source.arrayBuffer());
     if (buffer.duration > 300) return ready('5分以内の音源を選んでください。');
@@ -154,8 +166,9 @@ run.onclick = async () => {
       for (let i = 0; i < output.length; i++) output[i] += channel[i] / scale;
     }
     statusLine.textContent = '端末のCPUで解析中…';
-    worker.postMessage({channels, split:split.checked, fast:fast.checked, auto:recognize, lyrics:lyrics.value},
-                       channels.map(c => c.buffer));
+    worker.postMessage({
+      channels, fileId, split:split.checked, fast:fast.checked, auto:auto.checked, lyrics:lyrics.value,
+    }, channels.map(c => c.buffer));
   } catch {
     ready('音源を読み込めません。WAVなど再生可能なファイルを選んでください。');
   }

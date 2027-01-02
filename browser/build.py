@@ -30,7 +30,7 @@ with ZipFile(target / "score.zip", "w", ZIP_DEFLATED) as archive:
         if (str(path).startswith("jasyllablesep/") and path.suffix == ".py") or path.name == "LICENSE":
             archive.write(package.locate_file(path), str(path))
 
-# Bundle both model pipelines against the same CPU-only ONNX runtime.
+# Bundle all model pipelines against the same CPU-only ONNX runtime.
 ort = "./node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs"
 subprocess.run([
     str(modules / ".bin/esbuild"), "inference.js", "--bundle", "--format=esm",
@@ -44,6 +44,8 @@ shutil.copytree(modules / "kuromoji/dict", target / "dict")
 notices = [
     "ONNX Runtime (MIT) Copyright (c) Microsoft Corporation",
     "Whisper (MIT) Copyright (c) 2022 OpenAI",
+    "SwiftF0 0.3.0 (https://github.com/lars76/swift-f0)",
+    (here / "SwiftF0-LICENSE").read_text(encoding="utf-8"),
     "SCNet (MIT) Copyright (c) 2024 starrytong",
     "Transformers.js and Kuromoji.js (Apache-2.0)",
 ]
