@@ -23,3 +23,5 @@ assert.deepEqual(omitAttentionOutputs(model(98, 'other')), model(98, 'other'));
 const uncached = whisperCache(undefined, 'encoder', async () => original.slice());
 assert.equal(await uncached.match('other'), undefined);
 assert.deepEqual(new Uint8Array(await (await uncached.match('encoder')).arrayBuffer()), model(106));
+// Transformers.js attaches .catch() even if Cache Storage is unavailable.
+await uncached.put('config', new Response('ok')).catch(assert.fail);

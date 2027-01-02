@@ -44,6 +44,6 @@ export function whisperCache(cache, encoderURL, load) {
       const bytes = hit ? new Uint8Array(await hit.arrayBuffer()) : await load(key);
       return new Response(omitAttentionOutputs(bytes));
     },
-    put(key, response) { return cache?.put(key, response); },
+    async put(key, response) { return cache?.put(key, response); },
   };
 }
