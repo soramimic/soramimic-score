@@ -83,6 +83,12 @@ function reading(words) {
 export function lyricWord(token) {
   const {surface_form:text, pronunciation, reading, pos} = token;
   const kana = (pronunciation || reading || text).replace(/[^ぁ-ゖァ-ヴー]/gu, '');
+  // A written vowel can have its own note even when pronounced long.
+  if (kana.includes('ー') && reading?.length === kana.length) {
+    const written = kana.replaceAll('ー', (_, i) =>
+      'アイウエオ'.includes(reading[i]) ? reading[i] : 'ー');
+    if (written !== kana) return [text, kana, kana, written];
+  }
   return text === 'を' && pos === '助詞' && kana === 'ヲ'
     ? [text, kana, 'オ'] : [text, kana];
 }
@@ -90,7 +96,9 @@ export function lyricWord(token) {
 export function lyricReading(words) {
   const alignmentKana = reading(words);
   const kana = words.map(([, label, sung = label]) => sung).join('');
-  return kana === alignmentKana ? {kana} : {kana, alignmentKana};
+  const writtenKana = words.map(([, label, sung = label, written = sung]) => written).join('');
+  return {kana, ...(kana !== alignmentKana && {alignmentKana}),
+    ...(kana !== writtenKana && {writtenKana})};
 }
 
 // A stalled decoder can repeat one line on a fixed clock throughout an

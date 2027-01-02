@@ -216,6 +216,10 @@ assert.deepEqual(progress.at(-1), [3, 3]);
 import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
 {
   const particle = lyricWord({surface_form:'を', pos:'助詞', pronunciation:'ヲ'});
+  const today = lyricWord({surface_form:'今日', reading:'キョウ', pronunciation:'キョー'});
+  const loan = lyricWord({surface_form:'キー', reading:'キー', pronunciation:'キー'});
+  assert.deepEqual(lyricReading([today, particle, loan]),
+    {kana:'キョーオキー', alignmentKana:'キョーヲキー', writtenKana:'キョウオキー'});
   const literal = lyricWord({surface_form:'ヲ', pos:'名詞'});
   assert.deepEqual(lyricReading([literal]), {kana:'ヲ'});
   assert.deepEqual(lyricReading([literal, particle]), {kana:'ヲオ', alignmentKana:'ヲヲ'});

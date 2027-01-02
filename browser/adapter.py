@@ -137,6 +137,39 @@ def _aligned_batches(notes, units, times, game=False):
     return result
 
 
+def _written_vowels(recognized, times, units, notes, groups, observed):
+    """Give a written long vowel its own lyric only on an existing attack."""
+    readings = [list(line["kana"]) for line in recognized]
+    candidates = {}
+    offset = 0
+    for reading, line in zip(readings, recognized, strict=True):
+        written = line.get("writtenKana", "")
+        if len(written) == len(reading):
+            for i, vowel in enumerate(written):
+                if reading[i] == "ー" and vowel in "アイウエオ":
+                    candidates[offset + i] = (reading, i, vowel)
+        offset += len(reading)
+
+    by_id = {n.id: n for n in notes}
+    links, observations = [], []
+    cursor = -1
+    for unit, ids, observation in zip(units, groups, observed, strict=True):
+        cursor += len(unit)
+        # Use the same vowel delay and search radius as the GAME alignment.
+        if (cursor in candidates and len(ids) > 1 and len(unit) > 1 and unit.endswith("ー")
+                and abs(by_id[ids[-1]].start_sec - times[cursor] - .06) <= .2):
+            reading, i, vowel = candidates[cursor]
+            reading[i] = vowel
+            for part, keys in ((unit[:-1], ids[:-1]), (vowel, ids[-1:])):
+                links.append(keys)
+                _, _, segment = _allocate(tuple(by_id[k] for k in keys), [part])
+                observations.extend(segment)
+        else:
+            links.append(ids)
+            observations.append(observation)
+    return ["".join(r) for r in readings], links, observations
+
+
 def _regularize_timing(notes, starts):
     # Look for a stable subdivision (4–14 pulses/sec) in the detector's
     # original attacks. Syllable splits must not vote for their own timing.
@@ -222,15 +255,11 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     aligned = (automatic and kana_times is not None
                and len(kana_times) == sum(map(len, readings)))
     timed = not aligned and automatic and len(notes) >= len(lines)
-    offset = 0
-    for i, (line, kana) in enumerate(zip(lines, readings, strict=True)):
+    for i, kana in enumerate(readings):
         try:
             units.extend(kana_to_syllables(kana))
         except ValueError:
             raise ValueError("歌詞にはひらがな・カタカナ・長音・空白だけを使ってください。") from None
-        spans.append(LyricSpan(line, (offset, offset + len(line)),
-                               (ReadingCandidate(kana, source, 1.0),)))
-        offset += len(line) + 1
         # Use ASR segment boundaries when there are enough pitches for each
         # line. Keep every pitch, including those between speech segments.
         if timed and i + 1 < len(lines):
@@ -249,6 +278,14 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     notes = tuple(n for candidates, _, _ in batches for n in candidates)
     groups = [g for _, ids, _ in batches for g in ids]
     observed = [u for _, _, observations in batches for u in observations]
+    if aligned and detector == "browser-game" and any("writtenKana" in r for r in recognized):
+        readings, groups, observed = _written_vowels(
+            recognized, kana_times, units, notes, groups, observed)
+    offset = 0
+    for line, kana in zip(lines, readings, strict=True):
+        spans.append(LyricSpan(line, (offset, offset + len(line)),
+                               (ReadingCandidate(kana, source, 1.0),)))
+        offset += len(line) + 1
     detail = ({"segments": list(recognized)} if automatic else {})
     if aligned:
         detail["kana_start_sec"] = kana_times
