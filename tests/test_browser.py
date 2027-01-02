@@ -124,8 +124,13 @@ class BrowserTests(unittest.TestCase):
 
     def test_small_recognizer_keeps_timing_and_manual_provenance_separate(self):
         lines = json.dumps([{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}])
-        for kana, source in [("", "whisper-small-kuromoji"), ("あい", "supplied-kana")]:
-            files = render(json.dumps(self.rows), kana, lines, times_json="[0, 0.6]", asr="small")
+        for model, kana, source in [
+            ("small", "", "whisper-small-kuromoji"),
+            ("hybrid", "", "whisper-small-chibi-asr-v2-kuromoji"),
+            ("small", "あい", "supplied-kana"),
+            ("hybrid", "あい", "supplied-kana"),
+        ]:
+            files = render(json.dumps(self.rows), kana, lines, times_json="[0, 0.6]", asr=model)
             evidence = loads(files["json"]).observations.evidence[-1]
             self.assertEqual(evidence.source, source)
             self.assertEqual("kana_start_sec" in evidence.detail, not kana)

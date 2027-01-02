@@ -1,7 +1,6 @@
 // Each stage owns a temporary WebAssembly heap. The parent worker keeps
 // the selected files, transcript and notes between runs.
 import {load, fetchModel} from '@audio/neural-runtime';
-import resample from '@audio/resample-sinc';
 import {env, pipeline} from './node_modules/@huggingface/transformers/dist/transformers.web.min.js';
 import {separateVocals} from './vocals.mjs';
 import {vocalGraph} from './scnet.mjs';
@@ -23,20 +22,20 @@ async function recognize({files, modelName, revision, url, voice}) {
   });
   const ranges = speechRanges(voice, true);
   const report = phase('歌詞を認識中');
-  const chunks = [];
+  const groups = [];
   for (const [i, [start, end]] of ranges.entries()) {
     report(i, ranges.length);
     const result = await recognizer(voice.subarray(start, end), {
       language:'ja', task:'transcribe', chunk_length_s:28, stride_length_s:4, return_timestamps:true,
     });
-    for (const chunk of result.chunks) chunks.push({chunk, offset:start / 16000});
+    groups.push({start, end, chunks:result.chunks});
   }
-  return chunks;
+  return groups;
 }
 
 self.onmessage = async ({data}) => {
   try {
-    const {channels, threads, wasmPaths, model, originalRate} = data;
+    const {channels, threads, wasmPaths, model} = data;
     env.backends.onnx.wasm.wasmPaths = wasmPaths;
     env.backends.onnx.wasm.numThreads = threads;
     const options = {backend:'wasm', threads, wasmPaths};
@@ -47,18 +46,17 @@ self.onmessage = async ({data}) => {
       const notes = await gameNotes(game, data.original, phase('GAME で音符を検出中'));
       return postMessage({notes});
     }
-    if (data.task === 'whisper') return postMessage({chunks:await recognize(data)});
+    if (data.task === 'whisper') return postMessage({groups:await recognize(data)});
     if (data.task === 'align') {
       const ctc = await load(await data.file.arrayBuffer(), lowMemory);
       const scores = await emissions(ctc, data.voice, phase('カナの時刻を推定中'));
+      if (data.refine) return postMessage({scores}, [scores.buffer]);
       return postMessage({times:kanaTimes(scores, data.kana)});
     }
     if (data.task !== 'separate') throw new Error('Unknown inference stage');
     const session = await load(vocalGraph(new Uint8Array(await model.arrayBuffer())), lowMemory);
     const mono = await separateVocals(channels, session, true, phase('ボーカル分離中'), true);
-    const voice = resample(mono, {from:44100, to:16000});
-    const original = originalRate ? mono : undefined;
-    postMessage({voice, original}, original ? [voice.buffer, mono.buffer] : [voice.buffer]);
+    postMessage({mono}, [mono.buffer]);
   } catch (error) {
     postMessage({error:String(error)});
   }
