@@ -1,6 +1,6 @@
 """Compile browser pitch observations with supplied or recognized Japanese lyrics."""
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from cmath import exp, phase
 from dataclasses import replace
 from math import sin, tau
@@ -68,21 +68,57 @@ def _split_anchor(note, attacks):
                  for j, (a, b) in enumerate(zip(cuts, cuts[1:])))
 
 
-def _aligned_batches(notes, units, times):
-    # CTC timestamps mark the first character of each written syllable.
-    # Estimate the vowel attack 60 ms later. For nearby detected notes,
-    # allow a further 25–85 ms of onset uncertainty.
-    index = cursor = 0
-    clusters = {}
-    for unit in units:
-        t = times[cursor] + .06
-        cursor += len(unit)
+def _game_anchors(notes, attacks):
+    # Compare nearby onsets with splitting a sustained pitch. In a long
+    # sustain include the last onset before the search window as well.
+    starts = [n.start_sec for n in notes]
+    radius = .2
+    costs = {-1: 0.0}
+    history = []
+    for t in attacks:
+        left = max(0, bisect_right(starts, t - radius) - 1)
+        right = max(1, bisect_right(starts, t + radius))
+        current, parents = {}, {}
+        for i in range(left, right):
+            # A split costs one search radius, plus any displacement
+            # needed to fit the attack and 60 ms of sound on this note.
+            onset = abs(t - starts[i])
+            split = radius + max(0, starts[i] - t, t - notes[i].end_sec + .06)
+            current[i], parents[i] = min(
+                (cost + (split if j == i else onset), j)
+                for j, cost in costs.items() if j <= i)
+        history.append(parents)
+        costs = current
+    index = min(costs, key=costs.get)
+    path = []
+    for parents in reversed(history):
+        path.append(index)
+        index = parents[index]
+    return reversed(path)
+
+
+def _nearest_anchors(notes, attacks):
+    index = 0
+    for t in attacks:
         while index + 1 < len(notes):
             attack = notes[index + 1].start_sec
             lead = min(.085, max(.025, .45 * (attack - notes[index].start_sec)))
             if t < attack - lead:
                 break
             index += 1
+        yield index
+
+
+def _aligned_batches(notes, units, times, game=False):
+    # CTC marks the first character. Estimate the vowel attack 60 ms later.
+    cursor = 0
+    attacks = []
+    for unit in units:
+        attacks.append(times[cursor] + .06)
+        cursor += len(unit)
+    anchors = _game_anchors if game else _nearest_anchors
+    clusters = {}
+    for index, unit, t in zip(anchors(notes, attacks), units, attacks, strict=True):
         clusters.setdefault(index, []).append((unit, t))
 
     result = []
@@ -198,7 +234,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
 
     if aligned:
         starts = [note.start_sec for note in notes]
-        batches = _aligned_batches(notes, units, kana_times)
+        batches = _aligned_batches(notes, units, kana_times, game=detector == "browser-game")
     else:
         batches.append(_allocate(notes, units))
     notes = tuple(n for candidates, _, _ in batches for n in candidates)
