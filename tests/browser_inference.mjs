@@ -148,6 +148,18 @@ const stitched = await gameNotes(fake, new Float32Array(28 * 44100), (i,n) => ca
 assert.deepEqual(calls2, [[0,2],[1,2]]);
 assert.deepEqual(stitched, [[13.5,14.5,64,1]]);
 
+// Both estimates pass their own midpoint gate. Trimming at the later
+// start must not leave a fraction of a sample from the earlier estimate.
+windowIndex = 0;
+const seam = {...fake, bd2dur:{run() {
+  const data = windowIndex++ ? [.5000003,1.2,13.2999997] : [13.5,.8,.7];
+  return {durations:{data}, maskN:{data:[1,1,1]}};
+}}};
+const joined = await gameNotes(seam, new Float32Array(28 * 44100), () => {});
+assert.equal(joined.length, 1);
+assert.ok(Math.abs(joined[0][0] - 13.5000003) < 1e-8);
+assert.ok(Math.abs(joined[0][1] - 14.7000003) < 1e-8);
+
 const overflow = Array.from({length:20}, (_,i) => i % 2 ? 'go, go now, go now!' : 'go now go now.').join(' ');
 assert.equal(trimLoops(overflow, 2).match(/[a-z]+/gi).length, 12);
 assert.equal(trimLoops(overflow, 30), trimLoops(overflow));
