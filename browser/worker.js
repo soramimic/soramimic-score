@@ -75,7 +75,9 @@ async function boot() {
       postMessage({progress:'楽譜を作成中…'});
       const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
                             split, melody.source, JSON.stringify(times),
-                            asr === 'hybrid' && !cache?.verified ? 'small' : asr);
+                            asr === 'hybrid' && !cache?.verified ? 'small' : asr,
+                            split && times && melody.source === 'browser-game'
+                              ? inference.splitPitch.bind(null, cache.voice) : undefined);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
         postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split,
