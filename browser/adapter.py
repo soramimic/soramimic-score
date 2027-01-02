@@ -49,21 +49,38 @@ def _allocate(notes, units):
     return notes, groups, observed
 
 
+def _split_anchor(note, attacks):
+    if len(attacks) == 1:
+        return (note,)
+    # Keep the detected pitch span intact. Reserve room for every remaining
+    # syllable even when the recognizer emits several in the same frame.
+    width = min(.060, (note.end_sec - note.start_sec) / len(attacks))
+    cuts = [note.start_sec]
+    for i, attack in enumerate(attacks[1:], 1):
+        latest = note.end_sec - width * (len(attacks) - i)
+        cuts.append(min(latest, max(cuts[-1] + width, attack)))
+    cuts.append(note.end_sec)
+    return tuple(replace(note, id=f"{note.id}-{j}", start_sec=a, end_sec=b,
+                         sources=note.sources + ("syllable-split",))
+                 for j, (a, b) in enumerate(zip(cuts, cuts[1:])))
+
+
 def _aligned_batches(notes, units, times):
     # CTC timestamps mark the first character of each written syllable.
-    # Allow a consonant to precede the pitched attack by up to 145 ms.
+    # Estimate the vowel attack 60 ms later. For nearby detected notes,
+    # allow a further 25–85 ms of onset uncertainty.
     index = cursor = 0
     clusters = {}
     for unit in units:
-        t = times[cursor]
+        t = times[cursor] + .06
         cursor += len(unit)
         while index + 1 < len(notes):
             attack = notes[index + 1].start_sec
             lead = min(.085, max(.025, .45 * (attack - notes[index].start_sec)))
-            if t < attack - lead - .06:
+            if t < attack - lead:
                 break
             index += 1
-        clusters.setdefault(index, []).append(unit)
+        clusters.setdefault(index, []).append((unit, t))
 
     result = []
     start = 0
@@ -72,7 +89,8 @@ def _aligned_batches(notes, units, times):
         end = indices[i + 1] if i + 1 < len(indices) else len(notes)
         # Keep unassigned pitches as continuations. Only split the
         # anchor itself when several syllables start on that pitch.
-        parts, groups, observed = _allocate(notes[first:first + 1], clusters[first])
+        syllables, attacks = zip(*clusters[first])
+        parts, groups, observed = _allocate(_split_anchor(notes[first], attacks), syllables)
         groups[0] = tuple(n.id for n in notes[start:first]) + groups[0]
         groups[-1] += tuple(n.id for n in notes[first + 1:end])
         result.append((notes[start:first] + parts + notes[first + 1:end], groups, observed))
