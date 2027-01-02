@@ -195,7 +195,7 @@ assert.equal(output.length, 501 * 93);
 assert.equal(output[0], 0);
 assert.equal(output[500 * 93], 1);
 
-import {chibiChunks} from '../browser/chibi.mjs';
+import {chibiChunks, repeatedWords} from '../browser/chibi.mjs';
 const recording = new Float32Array(61 * rate);
 recording.set([-1.2, .5, 1.2]);
 recording[60 * rate] = .125;
@@ -259,4 +259,20 @@ import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
   const tokenize = s => [...s].map(c => [c, c]);
   const groups = [{start:0, end:960, lines:[{text:'あいえ', kana:'あいえ'}]}];
   assert.equal(refine(groups, scores, tokenize, () => 'おいう')[0].text, 'あいう');
+}
+
+{
+  const groups = ['青空 夕日 夕日', '青空'].map(text => ({lines:[{text}]}));
+  const words = repeatedWords(groups, {
+    tokenize:text => text.split(' ').map(surface_form => ({surface_form, pos:'名詞'})),
+  });
+  assert.deepEqual(words, ['青空']);
+  const calls = [];
+  const model = {recognize(pcm, options) {
+    calls.push(options);
+    if (options) throw Error('unsupported character');
+    return {text:'あ'};
+  }};
+  assert.equal(chibiChunks(model, Float32Array.of(.1), () => {}, words)[0].text, 'あ');
+  assert.deepEqual(calls, [{words:['青空']}, undefined]);
 }
