@@ -4,7 +4,7 @@ async function boot() {
   const [py, archive] = await Promise.all([loadPyodide(), fetch('score.zip')]);
   py.unpackArchive(await archive.arrayBuffer(), 'zip');
   const render = py.runPython('from adapter import render\nrender');
-  let inference, cache, ctc, useGame = false, small = false;
+  let inference, cache, ctc, useGame = false, asr = 'base';
   self.onmessage = async ({data}) => {
     const {split, auto, channels, lyrics} = data;
     if (data.reset) {
@@ -17,9 +17,9 @@ async function boot() {
         if (selected || useGame || split || auto) {
           inference ??= await import('./inference.js');
           if (auto && !self.kuromoji) importScripts('kuromoji.js');
-          await inference.prepare(split, auto, data.models, data.small);
-          if (auto && small !== data.small) {
-            small = data.small;
+          await inference.prepare(split, auto, data.models, data.asr);
+          if (auto && asr !== data.asr) {
+            asr = data.asr;
             if (cache) {
               delete cache.lines;
               delete cache.times;
@@ -71,7 +71,7 @@ async function boot() {
       }
       postMessage({progress:'楽譜を作成中…'});
       const result = render(JSON.stringify(melody.notes), lyrics, JSON.stringify(lines),
-                            split, melody.source, JSON.stringify(times), small);
+                            split, melody.source, JSON.stringify(times), asr);
       try {
         const files = result.toJs({dict_converter: Object.fromEntries});
         postMessage({files, hasReading:lines.length > 0, detector:melody.source, reused:reused && split,

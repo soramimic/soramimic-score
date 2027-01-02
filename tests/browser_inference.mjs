@@ -151,3 +151,19 @@ const output = await emissions({async run({audio}) {
 assert.equal(output.length, 501 * 93);
 assert.equal(output[0], 0);
 assert.equal(output[500 * 93], 1);
+
+import {chibiChunks} from '../browser/chibi.mjs';
+const recording = new Float32Array(61 * rate);
+recording.set([-1.2, .5, 1.2]);
+recording[60 * rate] = .125;
+const windows = [], progress = [];
+const chunks = chibiChunks({
+  recognize(pcm) {
+    windows.push(pcm.length);
+    if (windows.length === 1) assert.deepEqual([...pcm.slice(0, 3)], [-32768, 16384, 32767]);
+    return {text:' あ '};
+  },
+}, recording, (...step) => progress.push(step));
+assert.deepEqual(windows, [30 * rate, rate]);
+assert.deepEqual(chunks, [{text:'あ', timestamp:[0, 30]}, {text:'あ', timestamp:[60, 61]}]);
+assert.deepEqual(progress.at(-1), [3, 3]);

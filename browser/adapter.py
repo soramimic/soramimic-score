@@ -81,7 +81,7 @@ def _aligned_batches(notes, units, times):
 
 
 def browser_score(rows, lyrics, recognized=(), separated=False, detector="browser-yin",
-                  kana_times=None, small=False):
+                  kana_times=None, asr="base"):
     sources = ("scnet", detector) if separated else (detector,)
     notes = tuple(NoteCandidate(f"pitch-{i}", start, end, pitch, confidence, sources, ("pitch",))
                   for i, (start, end, pitch, confidence) in enumerate(rows))
@@ -93,7 +93,8 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
         source = "supplied-kana"
         readings = [katakana(line) for line in lines]
     elif recognized:
-        source = "whisper-small-kuromoji" if small else "whisper-base-kuromoji"
+        source = {"base": "whisper-base-kuromoji", "small": "whisper-small-kuromoji",
+                  "chibi": "chibi-asr-v2-kuromoji"}[asr]
         lines = [item["text"] for item in recognized]
         readings = [item["kana"] for item in recognized]
     else:
@@ -147,7 +148,7 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     return from_linked_observations(replace(ir, note_candidates=notes, links=links))
 
 
-def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null", small=False):
+def render(rows_json, lyrics, recognized_json="[]", separated=False, detector="browser-yin", times_json="null", asr="base"):
     document = browser_score(json.loads(rows_json), lyrics, json.loads(recognized_json),
-                             separated, detector, json.loads(times_json), small)
+                             separated, detector, json.loads(times_json), asr)
     return {ext: exporter(document) for ext, (_, exporter) in EXPORTS.items()}

@@ -30,7 +30,15 @@ with ZipFile(target / "score.zip", "w", ZIP_DEFLATED) as archive:
         if (str(path).startswith("jasyllablesep/") and path.suffix == ".py") or path.name == "LICENSE":
             archive.write(package.locate_file(path), str(path))
 
-# Bundle all model pipelines against the same CPU-only ONNX runtime.
+# Keep the runtime's relative WASM URLs intact for both SIMD variants.
+chibi = modules / "chibi-runtime"
+(target / "chibi/js").mkdir(parents=True)
+for name in ("asr-v2.mjs", "fetch.mjs", "catalog.mjs", "load.mjs"):
+    shutil.copy(chibi / "js" / name, target / "chibi/js")
+shutil.copytree(chibi / "dist/asr-v2/web", target / "chibi/dist/asr-v2/web",
+                ignore=shutil.ignore_patterns("*.d.ts"))
+
+# Bundle the ONNX pipelines against the same CPU-only runtime.
 ort = "./node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs"
 subprocess.run([
     str(modules / ".bin/esbuild"), "inference.js", "--bundle", "--format=esm",
@@ -46,10 +54,11 @@ notices = [
     "Whisper (MIT) Copyright (c) 2022 OpenAI",
     "SwiftF0 0.3.0 (https://github.com/lars76/swift-f0)",
     (here / "SwiftF0-LICENSE").read_text(encoding="utf-8"),
+    "chibi-runtime and chibi-asr-v2 (Apache-2.0) Simulacra Inc.",
     "SCNet (MIT) Copyright (c) 2024 starrytong",
     "Transformers.js and Kuromoji.js (Apache-2.0)",
 ]
-for name in ("@audio/neural-separate/NOTICE", "fourier-transform/LICENSE",
+for name in ("chibi-runtime/LICENSE", "@noble/hashes/LICENSE", "@audio/neural-separate/NOTICE", "fourier-transform/LICENSE",
              "@huggingface/transformers/LICENSE", "kuromoji/NOTICE.md", "protobufjs/LICENSE", "long/LICENSE",
              *sorted(str(path.relative_to(modules)) for path in modules.glob("@protobufjs/*/LICENSE"))):
     notices.append((modules / name).read_text(encoding="utf-8"))
