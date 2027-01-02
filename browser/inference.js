@@ -1,5 +1,5 @@
 import {lyricReading, lyricWord, refine} from './refine.mjs';
-import {chibiChunks} from './chibi.mjs';
+import {chibiChunks, repeatedWords} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
 import {bytesToHex} from '@noble/hashes/utils';
 import {prepareStages, phase} from './staged.mjs';
@@ -192,10 +192,11 @@ export async function verifyLyrics(voice, file) {
   try {
     const {scores} = await runStage('align', {file, voice, refine:true});
     status('歌詞を再確認中…');
+    const words = repeatedWords(groups, dictionary);
     let verified = 0;
     const lines = refine(groups, scores, tokenize, (start, end) => {
       verified++;
-      return chibiChunks(verifier, voice.subarray(start, end), () => {})[0]?.text ?? '';
+      return chibiChunks(verifier, voice.subarray(start, end), () => {}, words)[0]?.text ?? '';
     });
     const times = kanaTimes(scores, lines.map(l => l.alignmentKana ?? l.kana).join(''));
     if (times) return {lines, times, verified};
