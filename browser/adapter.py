@@ -1,6 +1,7 @@
 """Compile browser pitch observations with supplied or recognized Japanese lyrics."""
 
 from dataclasses import replace
+import heapq
 import json
 
 from soramimic_score.alignment import ObservedSingingUnit, build_known_lyrics_document
@@ -14,9 +15,19 @@ from soramimic_score.japanese import (LyricSpan, ReadingCandidate, kana_to_moras
 def _allocate(notes, units):
     # Split sustained pitches if several syllables must share a note.
     if len(units) > len(notes):
+        # Assign each extra syllable to the longest remaining subdivision.
+        # Stable index ties keep equal-length notes in their original order.
+        counts = [1] * len(notes)
+        heap = [(note.start_sec - note.end_sec, i) for i, note in enumerate(notes)]
+        heapq.heapify(heap)
+        for _ in range(len(units) - len(notes)):
+            _, i = heap[0]
+            counts[i] += 1
+            duration = notes[i].end_sec - notes[i].start_sec
+            heapq.heapreplace(heap, (-duration / counts[i], i))
         parts = []
         for i, note in enumerate(notes):
-            count = round((i + 1) * len(units) / len(notes)) - len(parts)
+            count = counts[i]
             step = (note.end_sec - note.start_sec) / count
             for j in range(count):
                 parts.append(replace(note, id=f"{note.id}-{j}",

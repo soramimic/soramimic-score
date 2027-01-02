@@ -45,10 +45,11 @@ export function segment(samples, {hz, confidence}, bias = 0.75) {
     if (peak >= 0.001 && hz[i] > 0 && c > 0) weight[i] = c / (c + (1 - c) * Math.exp(-bias));
   }
 
-  // Dynamic programming over pitches 35..87 in tenths of a semitone.
-  // Starting a note costs five frames (80 ms). A local energy dip favors
+  // Score each output semitone directly. Cap the cost of a pitch outlier
+  // so a short slide cannot dominate the stable portion of a note.
+  // Starting a note costs four frames. A local energy dip favors
   // a rest, allowing two attacks at the same pitch to remain distinct.
-  const costs = new Float64Array(521).fill(Infinity), starts = new Int32Array(costs.length);
+  const costs = new Float64Array(53).fill(Infinity), starts = new Int32Array(costs.length);
   const pitch = new Int16Array(n).fill(-1), back = new Int32Array(n);
   let best = 0;
   for (let i = 0; i < n; i++) {
@@ -59,14 +60,14 @@ export function segment(samples, {hz, confidence}, bias = 0.75) {
       if (i >= j) left = Math.max(left, level[i - j]);
       if (i + j < n) right = Math.max(right, level[i + j]);
     }
-    const cost = Math.log((1 - c) / c) + Math.max(0, Math.min(left, right) - level[i] - 3);
+    const cost = Math.log((1 - c) / c) + Math.max(0, Math.min(left, right) - level[i] - 2);
     let next = best;
     for (let k = 0; k < costs.length; k++) {
-      if (costs[k] > best + 5) {
-        costs[k] = best + 5;
+      if (costs[k] > best + 4) {
+        costs[k] = best + 4;
         starts[k] = i;
       }
-      costs[k] += cost + w * Math.min(2, Math.abs(35 + k / 10 - midi));
+      costs[k] += cost + w * Math.min(1, Math.abs(35 + k - midi));
       if (costs[k] < next) {
         next = costs[k];
         back[i] = starts[k];
@@ -82,7 +83,7 @@ export function segment(samples, {hz, confidence}, bias = 0.75) {
     const start = back[end - 1];
     let quality = 0;
     for (let j = start; j < end; j++) quality += weight[j];
-    notes.push([start * PERIOD, end * PERIOD, Math.round(35 + bin / 10), quality / (end - start)]);
+    if (end - start >= 3) notes.push([start * PERIOD, end * PERIOD, 35 + bin, quality / (end - start)]);
     end = start;
   }
   return notes.reverse();
