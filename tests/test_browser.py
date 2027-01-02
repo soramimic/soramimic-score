@@ -73,6 +73,15 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([s.kana for s in manual.score.synthesis_plan], ["キャ", "ー", "ク", "ー"])
         self.assertNotIn("kana_start_sec", manual.observations.evidence[-1].detail)
 
+    def test_small_recognizer_keeps_timing_and_manual_provenance_separate(self):
+        lines = json.dumps([{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}])
+        for kana, source in [("", "whisper-small-kuromoji"), ("あい", "supplied-kana")]:
+            files = render(json.dumps(self.rows), kana, lines, times_json="[0, 0.6]", small=True)
+            evidence = loads(files["json"]).observations.evidence[-1]
+            self.assertEqual(evidence.source, source)
+            self.assertEqual("kana_start_sec" in evidence.detail, not kana)
+            self.assertEqual("segments" in evidence.detail, not kana)
+
     def test_simultaneous_syllables_do_not_drop_leading_notes(self):
         lines = [{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}]
         doc = browser_score(self.rows, "", lines, kana_times=[.6, .7])

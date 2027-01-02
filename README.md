@@ -150,7 +150,8 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 ### 音源を送信せずに端末の CPU で解析する
 
 「解析の準備をする」を押し、準備が完了したら音源（5 分、50 MB まで）を選んで「解析する」を押します。
-ブラウザは準備中に [SCNet](https://huggingface.co/audiojs/scnet) と [Whisper base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
+ブラウザは準備中に、ボーカル分離用の [SCNet](https://huggingface.co/audiojs/scnet) と歌詞認識用の [Whisper Base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
+歌詞の認識には [Whisper Small](https://huggingface.co/Xenova/whisper-small)（約250 MB）も選べます。標準の Base より処理時間とメモリを要します。
 標準設定で分離または歌詞認識を有効にすると、音高推定用に [SwiftF0](https://github.com/lars76/swift-f0)（約135 KB）も GitHub から取得します。
 標準設定で SwiftF0 を利用できない場合や、両方をオフにした場合は、内蔵の YIN で音高を推定します。
 

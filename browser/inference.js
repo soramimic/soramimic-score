@@ -1,3 +1,4 @@
+import {whisperCache} from './whisper.mjs';
 import separate, {models, REVISIONS} from '@audio/neural-separate';
 import {load, fetchModel} from '@audio/neural-runtime';
 import resample from '@audio/resample-sinc';
@@ -14,9 +15,9 @@ const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurr
 env.backends.onnx.wasm.numThreads = threads;
 const status = progress => postMessage({progress});
 
-let session, recognizer, dictionary, tracker, game;
+let session, recognizer, usingSmall, dictionary, tracker, game;
 const options = {backend:'wasm', threads, wasmPaths:base};
-export async function prepare(split, auto, files = []) {
+export async function prepare(split, auto, files = [], small = false) {
   if (game) {
     releaseGame(game);
     game = null;
@@ -45,15 +46,28 @@ export async function prepare(split, auto, files = []) {
       tracker = null;
     }
   }
+  if (auto && recognizer && usingSmall !== small) {
+    await recognizer.dispose();
+    recognizer = null;
+  }
   if (auto && !recognizer) {
     status('日本語の読み辞書を準備中…');
     dictionary ??= await new Promise((resolve, reject) => {
       kuromoji.builder({dicPath:'dict/'}).build((err, value) => err ? reject(err) : resolve(value));
     });
     status('歌詞認識モデルを読み込み中…');
-    recognizer = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
-      revision:'64da57285918e20ea79ea5c88eed7197933abaa8', device:'wasm', dtype:'q8',
+    const [model, revision] = small
+      ? ['Xenova/whisper-small', '2d67713f236afa48a18992566e7647f6ca848e13']
+      : ['Xenova/whisper-base', '64da57285918e20ea79ea5c88eed7197933abaa8'];
+    const url = `https://huggingface.co/${model}/resolve/${revision}/onnx/encoder_model_quantized.onnx`;
+    const store = await self.caches?.open('transformers-cache').catch(() => undefined);
+    env.customCache = whisperCache(store, url, fetchModel);
+    env.useCustomCache = true;
+    recognizer = await pipeline('automatic-speech-recognition', model, {
+      revision, device:'wasm', dtype:'q8',
+      ...(small ? {session_options:{enableCpuMemArena:false, enableMemPattern:false}} : {}),
     });
+    usingSmall = small;
   }
 }
 
