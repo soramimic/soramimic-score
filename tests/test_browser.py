@@ -73,6 +73,25 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual([s.kana for s in manual.score.synthesis_plan], ["キャ", "ー", "ク", "ー"])
         self.assertNotIn("kana_start_sec", manual.observations.evidence[-1].detail)
 
+    def test_ctc_preserves_unequal_syllable_durations_within_a_pitch(self):
+        lines = [{"text": "きゃく", "kana": "キャク", "timestamp": [0, 1]}]
+        rows = [[0, 1, 63, .9]]
+        doc = browser_score(rows, "", lines, kana_times=[0, .05, .7])
+        first, last = doc.score.synthesis_plan
+        self.assertEqual([first.kana, last.kana], ["キャ", "ク"])
+        self.assertAlmostEqual(first.end_sec, .76)
+        self.assertEqual(first.end_sec, last.start_sec)
+        self.assertEqual((first.start_sec, last.end_sec), (0, 1))
+        self.assertEqual(browser_score(rows, "きゃく").score.synthesis_plan[0].end_sec, .5)
+
+    def test_ctc_never_splits_outside_a_short_note(self):
+        lines = [{"text": "あいう", "kana": "アイウ", "timestamp": [0, 2]}]
+        for times in ([0, 0, 0], [1, 1, 1]):
+            doc = browser_score([[.3, .39, 62, 1]], "", lines, kana_times=times)
+            slots = doc.score.synthesis_plan
+            self.assertEqual([(round(s.start_sec, 2), round(s.end_sec, 2)) for s in slots],
+                             [(.3, .33), (.33, .36), (.36, .39)])
+
     def test_small_recognizer_keeps_timing_and_manual_provenance_separate(self):
         lines = json.dumps([{"text": "あい", "kana": "アイ", "timestamp": [0, 1]}])
         for kana, source in [("", "whisper-small-kuromoji"), ("あい", "supplied-kana")]:
