@@ -276,3 +276,25 @@ import {lyricReading, lyricWord, refine} from '../browser/refine.mjs';
   assert.equal(chibiChunks(model, Float32Array.of(.1), () => {}, words)[0].text, 'あ');
   assert.deepEqual(calls, [{words:['青空']}, undefined]);
 }
+
+// Segment-level repetition is only discarded with independent evidence
+// across the entire window. An ordinary repeat elsewhere must survive.
+{
+  const lines = Array.from({length:10}, (_, i) =>
+    ({text:'あ', kana:'ア', timestamp:[2 * i, 2 * i + 2]}));
+  const groups = [{start:0, end:320000, lines},
+    {start:320000, end:320320, lines:[{text:'い', kana:'イ'}]}];
+  const scores = new Float32Array(1001 * 93).fill(-10);
+  for (let i = 0; i <= 1000; i++) scores[i * 93] = 0;
+  scores[1000 * 93 + 4] = 10;
+  const check = () => refine(groups, scores, s => s ? [[s, s]] : [], () => '');
+  assert.deepEqual(check(), groups[1].lines);
+  scores[999 * 93 + 2] = 1;
+  assert.equal(check().length, 11);
+  scores[999 * 93 + 2] = -10;
+  lines[4].timestamp[0] += .2;
+  assert.equal(check().length, 11);
+  lines[4].timestamp[0] -= .2;
+  lines[3].text = 'い';
+  assert.equal(check().length, 11);
+}
