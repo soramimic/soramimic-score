@@ -151,7 +151,9 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 
 「解析の準備をする」を押し、準備が完了したら音源（5 分、50 MB まで）を選んで「解析する」を押します。
 ブラウザは準備中に、ボーカル分離用の [SCNet](https://huggingface.co/audiojs/scnet) と歌詞認識用の [Whisper Base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
+「歌詞認識モデル」で [chibi-asr v2](https://huggingface.co/simulacra-inc/chibi-asr-v2)（約29 MB）を選ぶと、[chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) で30秒ずつ認識します。区切りで言葉が途切れたり、音符への割り当てがずれたりする場合があります。
 歌詞の認識には [Whisper Small](https://huggingface.co/Xenova/whisper-small)（約250 MB）も選べます。標準の Base より処理時間とメモリを要します。
+ローカルサーバーなどでブラウザが12個以上の論理プロセッサを利用できる場合は、「CPU の並列処理を増やす」を選べます。通常は最大4スレッド、選択時は最大8スレッドを使います。CPU 負荷が上がり、音符や認識する歌詞が変わる場合があります。
 標準設定で分離または歌詞認識を有効にすると、音高推定用に [SwiftF0](https://github.com/lars76/swift-f0)（約135 KB）も GitHub から取得します。
 標準設定で SwiftF0 を利用できない場合や、両方をオフにした場合は、内蔵の YIN で音高を推定します。
 

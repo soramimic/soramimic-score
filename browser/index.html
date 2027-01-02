@@ -16,6 +16,7 @@ p{margin:6px 0 18px}
 section{padding:clamp(16px,3vw,28px);background:white;border:1px solid #d5e3df;border-radius:18px;margin-bottom:16px}
 label{display:block;font-weight:bold}
 input,textarea,audio,canvas{width:100%;margin:6px 0 14px;display:block}
+select{font:inherit;color:inherit;max-width:100%;padding:6px;margin:6px 0 6px 8px}
 input,textarea{font:inherit;border:1px solid #afc7c3;border-radius:10px;padding:12px;background:#fafcfb}
 button,::file-selector-button{padding:10px 16px;background:#106759;border:none;border-radius:8px;color:white;font:inherit;font-weight:650;cursor:pointer}
 ::file-selector-button{margin-right:12px;padding:6px 12px}
@@ -39,8 +40,15 @@ input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin:6px 8px
 <fieldset id="settings" disabled>
 <label><input type="checkbox" id="split" checked>ボーカルを分離する</label>
 <label><input type="checkbox" id="fast">高速モード（分離時間を短縮します。伴奏が残る場合があります）</label>
+<label id="parallelOption" hidden><input type="checkbox" id="parallel">CPU の並列処理を増やす（最大8スレッド）</label>
+<p id="parallelHelp" hidden>CPU 負荷が上がり、認識結果が変わることがあります。切り替えると解析結果を消去し、モデルを読み込み直します。</p>
 <label><input type="checkbox" id="auto" checked>日本語の歌詞を自動認識する</label>
-<label id="smallOption"><input type="checkbox" id="small">歌詞認識に Whisper Small を使う（試験版）</label>
+<label id="asrOption">歌詞認識モデル<select id="asr">
+<option value="base">Whisper Base（標準）</option>
+<option value="chibi">chibi-asr v2（軽量・試験版）</option>
+<option value="small">Whisper Small（試験版）</option>
+</select></label>
+<p id="chibiHelp" hidden>初回に約29 MBのモデルを取得します。30秒ごとに歌詞を認識するため、区切りで言葉が途切れる場合があります。</p>
 <p id="smallHelp" hidden>初回に約250 MBのモデルを取得します。標準の Whisper Base より時間とメモリを使います。</p>
 <p>準備中に必要なモデルを Hugging Face と GitHub から取得します。標準の音高推定には SwiftF0 を使い、利用できない場合は YIN に切り替えます。メモリを多く使うため、まずはパソコンで短い音源をお試しください。</p>
 <details>

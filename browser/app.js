@@ -62,11 +62,12 @@ get('clearCtc').onclick = () => {
   ctc.value = '';
   ctc.onchange();
 };
-const small = get('small');
-small.onchange = configure;
+const asr = get('asr');
+asr.onchange = configure;
 function configure() {
-  get('smallOption').hidden = !auto.checked;
-  get('smallHelp').hidden = !auto.checked || !small.checked;
+  get('asrOption').hidden = !auto.checked;
+  get('smallHelp').hidden = !auto.checked || asr.value !== 'small';
+  get('chibiHelp').hidden = !auto.checked || asr.value !== 'chibi';
   get('alignment').hidden = !auto.checked;
   fast.disabled = !split.checked;
   clearResult();
@@ -80,15 +81,40 @@ fast.onchange = () => {
   clearResult();
   if (prepare.hidden) ready('分離設定を変更しました。');
 };
-const worker = new Worker('worker.js');
-worker.onerror = () => { statusLine.textContent = '起動に失敗しました。ページを再読み込みしてください。'; };
+const parallel = get('parallel');
+const parallelAvailable = self.crossOriginIsolated && navigator.hardwareConcurrency >= 12;
+get('parallelOption').hidden = !parallelAvailable;
+let worker, bootFailed = false, retryPrepare = false;
+function startWorker() {
+  // ONNX Runtime sets up its WASM thread pool once per worker.
+  worker?.terminate();
+  bootFailed = false;
+  get('parallelHelp').hidden = !parallelAvailable;
+  settings.disabled = controls.disabled = true;
+  clearResult();
+  statusLine.textContent = '起動中…';
+  worker = new Worker(parallelAvailable && parallel.checked ? 'worker.js?parallel=1' : 'worker.js');
+  worker.onerror = () => {
+    bootFailed = true;
+    retryPrepare = false;
+    configure();
+    statusLine.textContent = '起動に失敗しました。接続を確認し、もう一度準備してください。';
+  };
+  worker.onmessage = receive;
+}
+parallel.onchange = startWorker;
+startWorker();
 prepare.onclick = () => {
+  if (bootFailed) {
+    retryPrepare = true;
+    return startWorker();
+  }
   settings.disabled = true;
   statusLine.textContent = '準備中…';
-  worker.postMessage({prepare:true, small:small.checked, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
+  worker.postMessage({prepare:true, asr:asr.value, ctc:auto.checked && ctc.files[0], models:Array.from(game.files), split:split.checked, auto:auto.checked});
 };
 
-// A mono 16 kHz preview of the same separated audio passed to Whisper.
+// A mono 16 kHz preview of the same separated audio passed to speech recognition.
 function wav(samples) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
@@ -120,9 +146,13 @@ function download(url, filename, label) {
   downloads.append(a);
 }
 
-worker.onmessage = ({data}) => {
+function receive({data}) {
   if (data.failed) return worker.onerror();
-  if (data.booted) return configure();
+  if (data.booted) {
+    if (!retryPrepare) return configure();
+    retryPrepare = false;
+    return prepare.onclick();
+  }
   if (data.progress) {
     statusLine.textContent = data.progress;
     return;
@@ -171,7 +201,7 @@ worker.onmessage = ({data}) => {
   if (data.skippedTiming) ready('カナの時刻を推定できなかったため、歌詞の区間で割り当てました。');
   else ready(placeholder && auto.checked ? '読みを取得できなかったため仮歌詞を使いました。' : '解析が完了しました');
   result.scrollIntoView({block:'nearest'});
-};
+}
 run.onclick = async () => {
   clearResult();
   const source = file.files[0];

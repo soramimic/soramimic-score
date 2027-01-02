@@ -4,6 +4,8 @@
     "@audio/neural-separate": "0.7.1",
     "@audio/resample-sinc": "1.4.0",
     "@huggingface/transformers": "3.8.1",
+    "@noble/hashes": "1.8.0",
+    "chibi-runtime": "0.8.0",
     "esbuild": "0.25.12",
     "kuromoji": "0.1.2",
     "onnxruntime-web": "1.22.0",
