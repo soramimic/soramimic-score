@@ -151,8 +151,13 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 
 「解析の準備をする」を押し、準備が完了したら音源（5 分、50 MB まで）を選んで「解析する」を押します。
 ブラウザは準備中に [SCNet](https://huggingface.co/audiojs/scnet) と [Whisper base](https://huggingface.co/Xenova/whisper-base) のうち必要なモデルを取得します。
-分離または歌詞認識を有効にすると、音高推定用に [SwiftF0](https://github.com/lars76/swift-f0)（約135 KB）も GitHub から取得します。
-SwiftF0 を利用できない場合や、両方をオフにした場合は、内蔵の YIN で音高を推定します。
+標準設定で分離または歌詞認識を有効にすると、音高推定用に [SwiftF0](https://github.com/lars76/swift-f0)（約135 KB）も GitHub から取得します。
+標準設定で SwiftF0 を利用できない場合や、両方をオフにした場合は、内蔵の YIN で音高を推定します。
+
+ボーカル分離音や独唱には、手元の [GAME](https://github.com/openvpi/GAME) 1.0.3 medium（ONNX）も使えます。
+「音符検出に手元の GAME モデルを使う」を開き、同じモデルの `encoder.onnx`、`segmenter.onnx`、`bd2dur.onnx`、`estimator.onnx` をまとめて選んでから準備してください。
+信頼できるファイルだけを選択してください。モデルは端末内で読み込み、標準設定より処理時間とメモリを要します。
+「標準に戻す」を押して再度準備すると、選択を解除できます。
 音源と歌詞は端末内で処理します。準備後はページを閉じずにオフラインで解析できます。
 
 - 既定ではボーカルを分離し、分離音から日本語の歌詞と音高を推定します。伴奏のない録音では分離をオフにできます。
