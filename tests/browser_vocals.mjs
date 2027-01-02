@@ -38,6 +38,26 @@ for (const [length, count, fast] of [[5555, 1, true], [size + 1000, 2, false], [
   if (fast) {
     const vocals = await separateVocals(channels, estimator(true), fast, () => {}, true);
     assert.ok(Buffer.from(vocals.buffer).equals(Buffer.from(expected.buffer)));
+    if (count === 2) {
+      // Complete the second window before the first. Only two windows
+      // may be in flight, and the output must still be in sample order.
+      const model = estimator(true);
+      let active = 0, peak = 0, calls = 0;
+      const delayed = {async run(feeds) {
+        peak = Math.max(peak, ++active);
+        const first = ++calls === 1;
+        const output = await model.run(feeds);
+        if (first) await new Promise(resolve => setTimeout(resolve, 0));
+        active--;
+        return output;
+      }};
+      const piped = await separateVocals(channels, delayed, true, () => {}, true, true);
+      assert.equal(peak, 2);
+      assert.equal(calls, progress.length);
+      assert.ok(Buffer.from(piped.buffer).equals(Buffer.from(expected.buffer)));
+      const failed = {async run() { throw new Error('model failure'); }};
+      await assert.rejects(separateVocals(channels, failed, true, () => {}, true, true), /model failure/);
+    }
   }
 }
 
