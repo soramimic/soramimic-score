@@ -116,7 +116,8 @@ export async function recognize(voice) {
       language:'ja', task:'transcribe', chunk_length_s:28, stride_length_s:4, return_timestamps:true,
     });
     for (const chunk of result.chunks) {
-      const text = trimLoops(chunk.text.trim());
+      const [from, to] = chunk.timestamp;
+      const text = trimLoops(chunk.text.trim(), from == null || to == null ? Infinity : to - from);
       const kana = dictionary.tokenize(text).map(t => t.pronunciation || t.reading || t.surface_form)
         .join('').replace(/[^ぁ-ゖァ-ヴー]/gu,'');
       const timestamp = chunk.timestamp.map(t => t == null ? null : t + start / 16000);

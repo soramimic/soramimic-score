@@ -55,6 +55,14 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn("segments", doc.observations.evidence[-1].detail)
         self.assertNotIn("scnet", doc.observations.note_candidates[0].sources)
 
+    def test_binary_presence_is_not_a_pitch_probability(self):
+        files = render(json.dumps([[0, 0.3, 57, 1]]), "", detector="browser-game")
+        slot = loads(files["json"]).score.synthesis_plan[0]
+        self.assertIsNone(slot.pitch_confidence)
+        self.assertIn("browser-game", slot.pitch_sources)
+        swift = browser_score(self.rows, "", detector="browser-swiftf0")
+        self.assertEqual(swift.score.synthesis_plan[0].pitch_confidence, .95)
+
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
             browser_score([], "")

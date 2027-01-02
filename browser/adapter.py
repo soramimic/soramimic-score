@@ -94,7 +94,9 @@ def browser_score(rows, lyrics, recognized=(), separated=False, detector="browse
     groups = [g for _, ids, _ in batches for g in ids]
     observed = [u for _, _, observations in batches for u in observations]
     detail = ({"segments": list(recognized)} if source == "whisper-base-kuromoji" else {})
-    evidence = (Evidence("pitch", detector, "monophonic", 0.8),
+    # GAME provides a binary presence mask, not a pitch probability.
+    pitch_detail = {"confidence_available": False} if detector == "browser-game" else {}
+    evidence = (Evidence("pitch", detector, "monophonic", 0.8, pitch_detail),
                 Evidence("timing", source, "proportional-note-allocation", 0.5, detail))
     ir = build_known_lyrics_document("\n".join(lines), spans, observed, evidence)
     links = tuple(Link(f"link-{i}", (unit.id,), ids,
