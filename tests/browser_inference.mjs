@@ -129,3 +129,7 @@ const calls2 = [];
 const stitched = await gameNotes(fake, new Float32Array(28 * 44100), (i,n) => calls2.push([i,n]));
 assert.deepEqual(calls2, [[0,2],[1,2]]);
 assert.deepEqual(stitched, [[13.5,14.5,64,1]]);
+
+const overflow = Array.from({length:20}, (_,i) => i % 2 ? 'go, go now, go now!' : 'go now go now.').join(' ');
+assert.equal(trimLoops(overflow, 2).match(/[a-z]+/gi).length, 12);
+assert.equal(trimLoops(overflow, 30), trimLoops(overflow));

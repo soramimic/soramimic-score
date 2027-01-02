@@ -23,7 +23,18 @@ export function speechRanges(samples) {
 
 // A stalled decoder can fill a chunk with hundreds of identical tokens.
 // Keep short refrains and never run this on user-supplied text.
-export function trimLoops(text) {
-  return text.replace(/(.{1,24}?)\1{11,}/gu, (run, unit) =>
+export function trimLoops(text, duration = Infinity) {
+  const trimmed = text.replace(/(.{1,24}?)\1{11,}/gu, (run, unit) =>
     Array.from(run).length >= 80 ? unit.repeat(4) : run);
+  // Ignore small variations in a runaway English loop, but keep real
+  // refrains when timing is unknown or the words fit in the segment.
+  if (!(duration > 0 && Number.isFinite(duration))) return trimmed;
+  return trimmed.replace(/[a-zA-Z][a-zA-Z' ,.!?]{79,}/gu, run => {
+    const words = Array.from(run.matchAll(/[a-zA-Z]+(?:'[a-zA-Z]+)*/g));
+    const budget = Math.max(12, Math.ceil(duration * 6));
+    if (words.length < 2 * budget) return run;
+    const unique = new Set(words.map(word => word[0].toLowerCase()));
+    if (unique.size * 8 > words.length) return run;
+    return run.slice(0, words[budget].index);
+  }).trim();
 }
