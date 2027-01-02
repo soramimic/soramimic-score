@@ -1,4 +1,4 @@
-export {splitPitch} from './game.mjs';
+export {splitPitch, phrasePitches} from './game.mjs';
 import {lyricReading, lyricWord, refine} from './refine.mjs';
 import {chibiChunks, repeatedWords} from './chibi.mjs';
 import {sha256} from '@noble/hashes/sha2';
