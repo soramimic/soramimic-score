@@ -154,6 +154,7 @@ GPU メモリは `nvidia-smi` で 1 秒ごとに観測した値で、瞬間的�
 音源と歌詞は端末内で処理します。準備後はページを閉じずにオフラインで解析できます。
 
 - 既定ではボーカルを分離し、分離音から日本語の歌詞と音高を推定します。伴奏のない録音では分離をオフにできます。
+- 「分離時間を短縮する」を選ぶと、分離する区間の重なりを減らします。伴奏が残る場合はチェックを外して再解析できます。
 - 歌詞の読みをかなで入力すると自動認識を省略します。両方の機能をオフにするとモデルを取得しません。
 - 認識した歌詞は区間ごとに読みを求め、音符数に応じて音節を割り当てます。読みがない場合は仮の「ラ」を使います。
 - 原音と分離音を聴き比べ、ボーカル WAV（16 kHz モノラル）、認識歌詞 TXT、Score JSON、MIDI、MusicXML、SRT、LRC を保存できます。
@@ -167,8 +168,12 @@ Python、uv、npm を使って静的ページを用意します。リポジト�
 build_dir=$(mktemp -d)
 npm ci --prefix browser --ignore-scripts
 uv run --locked python browser/build.py "$build_dir/site"
-python -m http.server 8314 --bind 127.0.0.1 --directory "$build_dir/site"
+python browser/serve.py "$build_dir/site"
 ```
+
+この起動方法では、対応するブラウザでボーカル分離と歌詞認識に最大4スレッドを使います。
+静的サイトとして配信する場合は、ページとワーカーに `Cross-Origin-Opener-Policy: same-origin` と
+`Cross-Origin-Embedder-Policy: require-corp` を設定してください。クロスオリジン分離が無効な環境では1スレッドで動作します。
 
 ### 標準版を Python サーバーで解析する
 
